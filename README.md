@@ -34,8 +34,9 @@ npm run dist:win   # nsis + portable
 
 | Receita | O que sai |
 |---|---|
+| **Voz separada** | vocal e **back-vocal** em canais próprios, mais guitarra, piano, baixo, bateria e outros |
 | **Seis stems** | vocal, guitarra, piano, baixo, bateria, outros (`htdemucs_6s`) |
-| **Banda completa** | os seis acima + bateria aberta em bumbo, caixa, tons, hi-hat, ataque e prato (`MDX23C DrumSep` no canal de bateria) |
+| **Bateria em peças** | os seis acima + bateria aberta em bumbo, caixa, tons, hi-hat, ataque e prato |
 | **Um modelo só** | qualquer modelo do catálogo, sozinho |
 
 Além disso, **qualquer canal pode ser re-separado**: escolha o canal, escolha um modelo 2-stem
@@ -51,11 +52,19 @@ interpretador específico):
 pip install demucs
 ```
 
-Para bateria em seis peças e os modelos RoFormer:
+Para o back-vocal, a bateria em peças e os modelos RoFormer:
 
 ```bash
-pip install audio-separator
+pip install audio-separator onnx onnx2torch
 ```
+
+O back-vocal vem do **UVR-BVE** rodando na mixagem original: ele extrai a camada de vozes de
+apoio, que fica 7–10 dB abaixo do vocal principal. Testado em duas músicas — a correlação
+com o lead é baixa (r≈0,44) e a dinâmica é independente, ou seja, é uma camada de verdade e
+não vazamento. Ele entra na sessão já com +1,6 dB de ganho.
+
+> O caminho “karaokê no stem de vocal” **não** funciona: medido, devolve o lead inteiro e
+> silêncio no resto (−21 dB abaixo). Está descartado.
 
 > ⚠️ **Atenção:** em algumas distribuições o `audio-separator` pede `diffq`, que compila C e
 > exige o pacote `-devel` do Python (`sudo dnf install python3.12-devel` no Fedora,

@@ -37,7 +37,7 @@ const DEEP_MODELS = MODELS.filter((m) => m.group !== 'base')
 export function SeparatorSheet(p: Props) {
   const demucsReady = !!p.engines.demucs
   const asReady = !!p.engines.audioSeparator
-  const needsAs = p.recipe === 'banda'
+  const needsAs = p.recipe === 'moises' || p.recipe === 'drumsep'
   const engineReady = needsAs ? demucsReady && asReady : p.recipe === 'modelo' ? true : demucsReady
   const ready = engineReady && !!p.source && !p.running
 
@@ -86,6 +86,7 @@ export function SeparatorSheet(p: Props) {
                   <em>{r.stems}</em>
                 </span>
                 <span className="rd">{r.detail}</span>
+                <span className="rc">{r.cost}</span>
               </button>
             ))}
           </div>
@@ -100,10 +101,10 @@ export function SeparatorSheet(p: Props) {
             </select>
           )}
 
-          {p.recipe === 'banda' && !asReady && (
+          {needsAs && !asReady && (
             <p style={{ marginTop: 10, color: 'var(--chalk-2)' }}>
-              A banda completa precisa do <code>audio-separator</code> para abrir a bateria em seis
-              peças. Sem ele, use “Seis stems”.
+              Esta receita usa o <code>audio-separator</code> no segundo estágio. Sem ele, use “Seis
+              stems”.
             </p>
           )}
         </section>

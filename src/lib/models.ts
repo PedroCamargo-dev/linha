@@ -46,6 +46,14 @@ export const MODELS: ModelDef[] = [
     note: 'roda em cima do canal de bateria',
   },
   {
+    id: 'as:UVR-BVE-4B_SN-44100-2.pth',
+    label: 'BVE — back-vocal / instrumental',
+    backend: 'as',
+    stems: ['vocals', 'instrumental'],
+    group: 'vocal',
+    note: 'extrai a camada de vozes de apoio da mixagem',
+  },
+  {
     id: 'as:mel_band_roformer_karaoke_gabox_v2.ckpt',
     label: 'Karaokê RoFormer — vocal / instrumental',
     backend: 'as',
@@ -74,7 +82,7 @@ export function modelsFor(backend: ModelBackend | undefined): ModelDef[] {
 
 export const STEM_LABEL: Record<string, string> = {
   vocals: 'Vocal',
-  lead_vocals: 'Vocal lead',
+  lead_vocals: 'Vocal',
   backing_vocals: 'Back-vocal',
   instrumental: 'Instrumental',
   drums: 'Bateria',
@@ -116,33 +124,53 @@ export function slotForStem(stem: string): number {
   return STEM_SLOT[stem] ?? 3
 }
 
-/** Ordered recipes, cheapest first. */
-export type RecipeId = 'seis' | 'banda' | 'modelo'
+/** Ordered recipes, most requested first. */
+export type RecipeId = 'moises' | 'seis' | 'drumsep' | 'modelo'
 
-export const RECIPES: Array<{ id: RecipeId; title: string; detail: string; stems: string }> = [
+export const RECIPES: Array<{
+  id: RecipeId
+  title: string
+  detail: string
+  stems: string
+  cost: string
+}> = [
+  {
+    id: 'moises',
+    title: 'Voz separada',
+    detail: 'vocal lead e back-vocal em canais próprios, mais guitarra, piano, baixo, bateria e outros',
+    stems: '7 canais',
+    cost: '≈ 3× a duração da música em CPU',
+  },
   {
     id: 'seis',
     title: 'Seis stems',
-    detail: 'vocal · guitarra · piano · baixo · bateria · outros',
+    detail: 'vocal · guitarra · piano · baixo · bateria · outros, sem mexer no vocal',
     stems: '6 canais',
+    cost: '≈ 1,2× a duração',
   },
   {
-    id: 'banda',
-    title: 'Banda completa',
+    id: 'drumsep',
+    title: 'Bateria em peças',
     detail: 'os seis stems e a bateria aberta em bumbo, caixa, tons, hi-hat, ataque e prato',
     stems: '11 canais',
+    cost: '≈ 5× a duração',
   },
   {
     id: 'modelo',
     title: 'Um modelo só',
     detail: 'escolha o modelo e receba o que ele produzir',
     stems: '2–6 canais',
+    cost: 'depende do modelo',
   },
 ]
 
+export const KARAOKE_MODEL = 'as:mel_band_roformer_karaoke_gabox_v2.ckpt'
+export const BACKVOCAL_MODEL = 'as:UVR-BVE-4B_SN-44100-2.pth'
+export const DRUMSEP_MODEL = 'as:MDX23C-DrumSep-aufr33-jarredou.ckpt'
+
 const STEM_ORDER = [
-  'vocals',
   'lead_vocals',
+  'vocals',
   'backing_vocals',
   'instrumental',
   'drums',

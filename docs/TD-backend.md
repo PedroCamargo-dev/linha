@@ -123,6 +123,18 @@ Medido nesta máquina (CPU, trecho de 24 s de uma música real):
 
 Resultado: 11 canais reais (5 stems + 6 peças de bateria), mais o arquivo de origem.
 
+#### Back-vocal: o que funciona e o que não funciona
+
+Medido em duas músicas com vocal de apoio (30 s cada):
+
+| Caminho | Resultado |
+|---|---|
+| `htdemucs_6s` no mix → vocal → **karaokê MDX** no vocal | lead intacto, "resto" a −21 dB: **não funciona** |
+| **UVR-BVE-4B** na mixagem original | camada de apoio a −7…−10 dB do lead, r≈0,44 com o vocal: **funciona** |
+
+O BVE é o caminho adotado pela receita “Voz separada”. Custo: ~2× a duração em CPU (60 s
+para 30 s de áudio).
+
 #### O que não existe em open source
 
 Consultado o registro do `audio-separator` 0.48 (132 modelos): só **5** têm mais de 2

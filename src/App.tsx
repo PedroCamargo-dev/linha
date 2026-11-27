@@ -6,7 +6,15 @@ import { Timeline } from './components/Timeline'
 import { Transport } from './components/Transport'
 import { SeparatorSheet, type StemResult } from './components/SeparatorSheet'
 import { emptyProject, newClip, newTrack, projectDuration, uid, trackHex } from './lib/project'
-import { MODELS, labelForStem, slotForStem, sortStems, type RecipeId } from './lib/models'
+import {
+  BACKVOCAL_MODEL,
+  DRUMSEP_MODEL,
+  MODELS,
+  labelForStem,
+  slotForStem,
+  sortStems,
+  type RecipeId,
+} from './lib/models'
 import { barsBeats, clamp, fmtShort, fmtTime } from './lib/format'
 import type { Project, SepCheck, Track } from './types'
 
@@ -34,7 +42,7 @@ export default function App() {
 
   const [engines, setEngines] = useState<SepCheck>({ demucs: null, audioSeparator: null })
   const [enginesChecked, setEnginesChecked] = useState(false)
-  const [recipe, setRecipe] = useState<RecipeId>('banda')
+  const [recipe, setRecipe] = useState<RecipeId>('moises')
   const [sepStage, setSepStage] = useState<{ stage: number; total: number } | null>(null)
   const [source, setSource] = useState<{ name: string; path?: string } | null>(null)
   const [model, setModel] = useState('demucs:htdemucs_6s')
@@ -331,6 +339,8 @@ export default function App() {
         source: item.source,
         sourcePath: item.path,
       })
+      // the backing-vocal layer sits 7–10 dB under the lead, so it enters already lifted
+      if (item.stem === 'backing_vocals') track.volume = 1.2
       track.clips.push(newClip(bufferId, label, start, buf.duration, 1))
       return track
     },
@@ -346,7 +356,8 @@ export default function App() {
     setProgress({ phase: 'starting', percent: 0 })
     try {
       const firstModel = recipe === 'modelo' ? model : 'demucs:htdemucs_6s'
-      setSepStage({ stage: 1, total: recipe === 'banda' ? 2 : 1 })
+      const total = recipe === 'moises' || recipe === 'drumsep' ? 2 : 1
+      setSepStage({ stage: 1, total })
       const one = await window.linha.sep.run({ filePath: source.path, model: firstModel })
       if (!one.ok) {
         setSepError(one.error)
@@ -354,14 +365,35 @@ export default function App() {
       }
 
       let all = one.stems
-      if (recipe === 'banda') {
+
+      if (recipe === 'moises') {
+        // BVE on the full mix isolates the backing-vocal layer. Measured on two
+        // songs: decorrelated from the lead (r≈0.44) and 7–10 dB below it, which
+        // is what a chorus layer looks like.
+        setSepStage({ stage: 2, total: 2 })
+        const two = await window.linha.sep.run({ filePath: source.path, model: BACKVOCAL_MODEL })
+        if (two.ok) {
+          const back = two.stems.find((s) => s.stem === 'vocals')
+          const clean = one.stems.find((s) => s.stem === 'vocals')
+          all = [
+            ...one.stems.filter((s) => s !== clean),
+            ...(clean ? [{ ...clean, stem: 'lead_vocals', name: 'lead_vocals.wav' }] : []),
+            ...(back ? [{ ...back, stem: 'backing_vocals', name: 'backing_vocals.wav' }] : []),
+          ]
+        } else {
+          setSepError(`O back-vocal não saiu:\n${two.error}`)
+          say('Back-vocal não saiu — os seis stems continuam disponíveis.', true)
+        }
+      }
+
+      if (recipe === 'drumsep') {
         const drums = one.stems.find((s) => /^(drums|bateria)$/i.test(s.stem))
         if (drums) {
           setSepStage({ stage: 2, total: 2 })
           const two = await window.linha.sep.runBytes({
             data: drums.data,
             name: 'bateria.wav',
-            model: 'as:MDX23C-DrumSep-aufr33-jarredou.ckpt',
+            model: DRUMSEP_MODEL,
           })
           if (two.ok) all = [...one.stems.filter((s) => s !== drums), ...two.stems]
           else {
