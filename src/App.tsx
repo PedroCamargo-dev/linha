@@ -4,24 +4,11 @@ import { computePeaks, putPeaks } from './audio/peaks'
 import { buildDemo } from './audio/demo'
 import { Timeline } from './components/Timeline'
 import { Transport } from './components/Transport'
-import { SeparatorSheet, type DemucsStatus, type StemResult } from './components/SeparatorSheet'
-import { emptyProject, newClip, newTrack, projectDuration, slotForStem, uid, trackHex } from './lib/project'
+import { SeparatorSheet, type StemResult } from './components/SeparatorSheet'
+import { emptyProject, newClip, newTrack, projectDuration, uid, trackHex } from './lib/project'
+import { MODELS, labelForStem, slotForStem, sortStems, type RecipeId } from './lib/models'
 import { barsBeats, clamp, fmtShort, fmtTime } from './lib/format'
-import type { Project, Track } from './types'
-
-const STEM_LABEL: Record<string, string> = {
-  vocals: 'Vocal',
-  drums: 'Bateria',
-  bass: 'Baixo',
-  other: 'Outros',
-  piano: 'Piano',
-  guitar: 'Guitarra',
-}
-
-function prettyName(base: string): string {
-  const key = base.toLowerCase()
-  return STEM_LABEL[key] ?? base.charAt(0).toUpperCase() + base.slice(1)
-}
+import type { Project, SepCheck, Track } from './types'
 
 export default function App() {
   const engineRef = useRef<Engine | null>(null)
@@ -45,9 +32,12 @@ export default function App() {
   const [deviceId, setDeviceId] = useState('')
   const [sampleRate, setSampleRate] = useState(0)
 
-  const [demucs, setDemucs] = useState<DemucsStatus>({ checked: false, available: false })
+  const [engines, setEngines] = useState<SepCheck>({ demucs: null, audioSeparator: null })
+  const [enginesChecked, setEnginesChecked] = useState(false)
+  const [recipe, setRecipe] = useState<RecipeId>('banda')
+  const [sepStage, setSepStage] = useState<{ stage: number; total: number } | null>(null)
   const [source, setSource] = useState<{ name: string; path?: string } | null>(null)
-  const [model, setModel] = useState('htdemucs_6s')
+  const [model, setModel] = useState('demucs:htdemucs_6s')
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<{ phase: string; percent: number } | null>(null)
   const [sepError, setSepError] = useState<string | null>(null)
@@ -130,6 +120,14 @@ export default function App() {
     return () => cancelAnimationFrame(raf)
   }, [engine, pps, project.bpm, project.beatsPerBar])
 
+  // the engine stops itself at the end of the arrangement; mirror it in the UI
+  useEffect(() => {
+    engine.onEnd = () => setPlaying(false)
+    return () => {
+      engine.onEnd = null
+    }
+  }, [engine])
+
   /* ------------------------------------------------------------- transport */
 
   const togglePlay = useCallback(async () => {
@@ -138,10 +136,12 @@ export default function App() {
       engine.stop()
       setPlaying(false)
     } else {
-      await engine.play(engine.getPosition())
+      // at the very end of the song, play starts over instead of going nowhere
+      const atEnd = !project.loop.enabled && duration > 0 && engine.getPosition() >= duration - 0.005
+      await engine.play(atEnd ? 0 : engine.getPosition())
       setPlaying(true)
     }
-  }, [engine])
+  }, [duration, engine, project.loop.enabled])
 
   const stopAll = useCallback(() => {
     engine.stop()
@@ -160,7 +160,7 @@ export default function App() {
   /* --------------------------------------------------------------- import */
 
   const ingest = useCallback(
-    async (items: Array<{ name: string; data: ArrayBuffer }>) => {
+    async (items: Array<{ name: string; data: ArrayBuffer; path?: string }>) => {
       const created: Track[] = []
       for (const item of items) {
         try {
@@ -169,9 +169,15 @@ export default function App() {
           engine.putBuffer(bufferId, buf)
           putPeaks(bufferId, computePeaks(buf))
           const base = item.name.replace(/\.[^.]+$/, '')
-          const label = prettyName(base)
-          const slot = slotForStem(base)
-          const track = newTrack({ name: label, color: slot, kind: 'stem', source: 'importado' })
+          const label = labelForStem(base.toLowerCase())
+          const slot = slotForStem(base.toLowerCase())
+          const track = newTrack({
+            name: label,
+            color: slot,
+            kind: 'stem',
+            source: 'importado',
+            sourcePath: (item as { path?: string }).path,
+          })
           track.clips.push(newClip(bufferId, label, 0, buf.duration, 1))
           created.push(track)
         } catch {
@@ -180,6 +186,8 @@ export default function App() {
       }
       if (created.length) {
         setProject((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
+        const withPath = items.find((i) => i.path)
+        if (withPath) setSource((prev) => prev ?? { name: withPath.name, path: withPath.path })
       }
     },
     [engine, say],
@@ -195,7 +203,11 @@ export default function App() {
           continue
         }
         const buf = f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength)
-        items.push({ name: f.name, data: buf as ArrayBuffer })
+        items.push({ name: f.name, data: buf as ArrayBuffer, path: f.path } as {
+          name: string
+          data: ArrayBuffer
+          path?: string
+        })
       }
       await ingest(items)
     } else {
@@ -205,7 +217,13 @@ export default function App() {
 
   const onFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? [])
-    const items = await Promise.all(files.map(async (f) => ({ name: f.name, data: await f.arrayBuffer() })))
+    const items = await Promise.all(
+      files.map(async (f) => ({
+        name: f.name,
+        data: await f.arrayBuffer(),
+        path: window.linha?.pathForFile?.(f),
+      })),
+    )
     await ingest(items)
     e.target.value = ''
   }
@@ -217,7 +235,13 @@ export default function App() {
       (f) => f.type.startsWith('audio') || /\.(wav|mp3|flac|ogg|m4a|aiff?|opus)$/i.test(f.name),
     )
     if (!files.length) return
-    const items = await Promise.all(files.map(async (f) => ({ name: f.name, data: await f.arrayBuffer() })))
+    const items = await Promise.all(
+      files.map(async (f) => ({
+        name: f.name,
+        data: await f.arrayBuffer(),
+        path: window.linha?.pathForFile?.(f),
+      })),
+    )
     await ingest(items)
   }
 
@@ -262,72 +286,163 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /* ---------------------------------------------------------------- demucs */
+  /* ------------------------------------------------------------- engines */
 
   useEffect(() => {
     if (!window.linha) {
-      setDemucs({ checked: true, available: false })
+      setEnginesChecked(true)
       return
     }
-    window.linha.demucs.check().then((r) =>
-      setDemucs({
-        checked: true,
-        available: r.available,
-        python: r.python,
-        version: r.version,
-        torch: r.torch,
-      }),
-    )
-    const off = window.linha.demucs.onProgress((p) => setProgress(p))
-    void window.linha.demucs.cacheSize().then((b) => setCacheMb(b / 1048576))
+    void window.linha.sep.check().then((r) => {
+      setEngines(r)
+      setEnginesChecked(true)
+    })
+    const off = window.linha.sep.onProgress((p) => setProgress(p))
+    void window.linha.sep.cacheSize().then((b) => setCacheMb(b / 1048576))
     return off
   }, [])
 
+  const availableModels = useMemo(
+    () => MODELS.filter((m) => (m.backend === 'demucs' ? !!engines.demucs : !!engines.audioSeparator)),
+    [engines],
+  )
+
   const pickSource = useCallback(async () => {
     if (!window.linha) {
-      say('A escolha de arquivo para o Demucs acontece no app instalado.', true)
+      say('A escolha de arquivo para separar acontece no app instalado.', true)
       return
     }
     const files = await window.linha.openAudio()
     if (files.length) setSource({ name: files[0].name, path: files[0].path })
   }, [say])
 
-  const separate = useCallback(async () => {
+  const decodeStem = useCallback(
+    async (item: { data: Uint8Array; stem: string; path?: string; source: string }, start: number) => {
+      const bytes = item.data.buffer.slice(item.data.byteOffset, item.data.byteOffset + item.data.byteLength)
+      const buf = await engine.decode(bytes as ArrayBuffer)
+      const bufferId = uid('buf')
+      engine.putBuffer(bufferId, buf)
+      putPeaks(bufferId, computePeaks(buf))
+      const label = labelForStem(item.stem)
+      const track = newTrack({
+        name: label,
+        color: slotForStem(item.stem),
+        kind: 'stem',
+        source: item.source,
+        sourcePath: item.path,
+      })
+      track.clips.push(newClip(bufferId, label, start, buf.duration, 1))
+      return track
+    },
+    [engine],
+  )
+
+  const runSeparation = useCallback(async () => {
     if (!window.linha || !source?.path) return
     setRunning(true)
     setSepError(null)
     setStems(null)
     setPending(null)
     setProgress({ phase: 'starting', percent: 0 })
-    const res = await window.linha.demucs.separate({ filePath: source.path, model })
-    setRunning(false)
-    if (res.ok) {
-      setPending(res.stems)
-      setStems(res.stems.map((s) => ({ stem: s.stem, name: s.name })))
+    try {
+      const firstModel = recipe === 'modelo' ? model : 'demucs:htdemucs_6s'
+      setSepStage({ stage: 1, total: recipe === 'banda' ? 2 : 1 })
+      const one = await window.linha.sep.run({ filePath: source.path, model: firstModel })
+      if (!one.ok) {
+        setSepError(one.error)
+        return
+      }
+
+      let all = one.stems
+      if (recipe === 'banda') {
+        const drums = one.stems.find((s) => /^(drums|bateria)$/i.test(s.stem))
+        if (drums) {
+          setSepStage({ stage: 2, total: 2 })
+          const two = await window.linha.sep.runBytes({
+            data: drums.data,
+            name: 'bateria.wav',
+            model: 'as:MDX23C-DrumSep-aufr33-jarredou.ckpt',
+          })
+          if (two.ok) all = [...one.stems.filter((s) => s !== drums), ...two.stems]
+          else {
+            setSepError(`Os seis stems vieram, mas a bateria não abriu em peças:\n${two.error}`)
+            say('Bateria não abriu em peças — os seis stems continuam disponíveis.', true)
+          }
+        }
+      }
+
+      const ordered = sortStems(all)
+      setPending(ordered)
+      setStems(ordered.map((s) => ({ stem: s.stem, name: s.name })))
       say(
-        res.cached
-          ? 'Mesmo arquivo, mesmo modelo: vim do cache, nada foi reprocessado.'
-          : 'Stems prontos. Adicione à sessão quando quiser.',
+        one.cached
+          ? 'Mesmo arquivo, mesmo modelo: vim do cache.'
+          : `${all.length} canais prontos. Adicione à sessão quando quiser.`,
       )
-      void window.linha.demucs.cacheSize().then((b) => setCacheMb(b / 1048576))
-    } else {
-      setSepError(res.error)
+      void window.linha.sep.cacheSize().then((b) => setCacheMb(b / 1048576))
+    } catch (err) {
+      setSepError((err as Error).message)
+    } finally {
+      setRunning(false)
+      setSepStage(null)
     }
-  }, [model, say, source])
+  }, [model, recipe, say, source])
 
   const addStems = useCallback(async () => {
     if (!pending) return
-    await ingest(pending.map((s) => ({ name: s.name, data: s.data.buffer.slice(s.data.byteOffset, s.data.byteOffset + s.data.byteLength) as ArrayBuffer })))
+    const created: Track[] = []
+    for (const s of pending) {
+      created.push(await decodeStem({ ...s, source: 'separado' }, 0))
+    }
+    setProject((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
     setPending(null)
     setStems(null)
     setSheetOpen(false)
-    say('Canais separados entraram na sessão.')
-  }, [ingest, pending, say])
+    say(`${created.length} canais entraram na sessão.`)
+  }, [decodeStem, pending, say])
 
   const importStems = useCallback(async () => {
     await openFiles()
     setSheetOpen(false)
   }, [openFiles])
+
+  const reSeparate = useCallback(
+    async (trackId: string, modelId: string) => {
+      const track = project.tracks.find((t) => t.id === trackId)
+      if (!window.linha || !track?.sourcePath) {
+        say('Este canal não tem arquivo em disco para re-separar.', true)
+        return
+      }
+      setRunning(true)
+      setSepError(null)
+      setSepStage({ stage: 1, total: 1 })
+      setProgress({ phase: 'starting', percent: 0 })
+      try {
+        const res = await window.linha.sep.run({ filePath: track.sourcePath, model: modelId })
+        if (!res.ok) {
+          setSepError(res.error)
+          return
+        }
+        const at = track.clips[0]?.start ?? 0
+        const created: Track[] = []
+        for (const s of sortStems(res.stems)) {
+          created.push(await decodeStem({ ...s, source: 'reseparado' }, at))
+        }
+        setProject((p) => ({
+          ...p,
+          tracks: [...p.tracks.filter((t) => t.id !== trackId), ...created],
+        }))
+        say(`${track.name} virou ${created.length} canais.`)
+        void window.linha.sep.cacheSize().then((b) => setCacheMb(b / 1048576))
+      } catch (err) {
+        setSepError((err as Error).message)
+      } finally {
+        setRunning(false)
+        setSepStage(null)
+      }
+    },
+    [decodeStem, project.tracks, say],
+  )
 
   /* ------------------------------------------------------------- recording */
 
@@ -700,31 +815,32 @@ export default function App() {
       <SeparatorSheet
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
-        status={demucs}
-        onCheck={() => {
-          if (!window.linha) return
-          window.linha.demucs.check().then((r) =>
-            setDemucs({ checked: true, available: r.available, python: r.python, version: r.version, torch: r.torch }),
-          )
-        }}
+        engines={engines}
+        enginesChecked={enginesChecked}
+        availableModels={availableModels}
         source={source}
         onPickSource={pickSource}
+        recipe={recipe}
+        onRecipe={setRecipe}
         model={model}
         onModel={setModel}
         running={running}
+        stage={sepStage}
         progress={progress}
         error={sepError}
         stems={stems}
-        onSeparate={separate}
+        onRun={() => void runSeparation()}
         onCancel={() => {
-          void window.linha?.demucs.cancel()
+          void window.linha?.sep.cancel()
           setRunning(false)
         }}
-        onAddStems={addStems}
-        onImportStems={importStems}
+        onAddStems={() => void addStems()}
+        onImportStems={() => void importStems()}
+        tracks={project.tracks}
+        onReSeparate={(trackId, modelId) => void reSeparate(trackId, modelId)}
         cacheMb={cacheMb}
         onClearCache={() => {
-          void window.linha?.demucs.clearCache().then(() => {
+          void window.linha?.sep.clearCache().then(() => {
             setCacheMb(0)
             say('Cache de separação limpo.')
           })

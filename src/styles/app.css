@@ -1322,3 +1322,63 @@
   opacity: 0.6;
   cursor: wait;
 }
+
+/* recipe cards inside the separator sheet */
+.recipes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.recipe {
+  text-align: left;
+  border: 1px solid var(--line);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 120ms var(--ease), background 120ms var(--ease);
+}
+.recipe:hover {
+  border-color: var(--line-2);
+  background: rgba(232, 229, 217, 0.03);
+}
+.recipe.on {
+  border-color: var(--line-3);
+  background: rgba(232, 229, 217, 0.06);
+}
+.recipe .rt {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--chalk);
+}
+.recipe .rt em {
+  font-style: normal;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  color: var(--chalk-3);
+}
+.recipe .rd {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--chalk-3);
+}
+
+.resep {
+  display: grid;
+  gap: 8px;
+}
+.resep select {
+  width: 100%;
+  height: 28px;
+  background: var(--board);
+  color: var(--chalk);
+  border: 1px solid var(--line-2);
+  font: inherit;
+  font-size: 11px;
+  padding: 0 8px;
+}

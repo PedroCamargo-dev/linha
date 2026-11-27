@@ -1,47 +1,45 @@
-import { trackHex } from '../lib/project'
+import type { SepCheck, Track } from '../types'
+import { MODELS, RECIPES, slotForStem, type ModelDef, type RecipeId } from '../lib/models'
 import { fmtShort } from '../lib/format'
-
-export type DemucsStatus = {
-  checked: boolean
-  available: boolean
-  python?: string
-  version?: string
-  torch?: string
-}
+import { trackHex } from '../lib/project'
 
 export type StemResult = { stem: string; name: string; duration?: number }
 
 type Props = {
   open: boolean
   onClose: () => void
-  status: DemucsStatus
-  onCheck: () => void
-  source: { name: string; path?: string; duration?: number } | null
+  engines: SepCheck
+  enginesChecked: boolean
+  availableModels: ModelDef[]
+  source: { name: string; path?: string } | null
   onPickSource: () => void
+  recipe: RecipeId
+  onRecipe: (r: RecipeId) => void
   model: string
   onModel: (m: string) => void
   running: boolean
+  stage: { stage: number; total: number } | null
   progress: { phase: string; percent: number } | null
   error: string | null
   stems: StemResult[] | null
-  onSeparate: () => void
+  onRun: () => void
   onCancel: () => void
   onAddStems: () => void
   onImportStems: () => void
+  tracks: Track[]
+  onReSeparate: (trackId: string, model: string) => void
   cacheMb: number
   onClearCache: () => void
 }
 
-const MODELS = [
-  { id: 'htdemucs_6s', label: 'htdemucs_6s — 6 stems (padrão)' },
-  { id: 'htdemucs', label: 'htdemucs — 4 stems, mais rápido' },
-  { id: 'htdemucs_ft', label: 'htdemucs_ft — 4 stems, mais lento e melhor' },
-  { id: 'mdx_extra', label: 'mdx_extra — alternativa' },
-]
+const DEEP_MODELS = MODELS.filter((m) => m.group !== 'base')
 
 export function SeparatorSheet(p: Props) {
-  const { status } = p
-  const ready = status.available && !!p.source && !p.running
+  const demucsReady = !!p.engines.demucs
+  const asReady = !!p.engines.audioSeparator
+  const needsAs = p.recipe === 'banda'
+  const engineReady = needsAs ? demucsReady && asReady : p.recipe === 'modelo' ? true : demucsReady
+  const ready = engineReady && !!p.source && !p.running
 
   return (
     <aside className={`sheet${p.open ? ' open' : ''}`} aria-hidden={!p.open} aria-label="Separar stems">
@@ -58,10 +56,10 @@ export function SeparatorSheet(p: Props) {
           {p.source ? (
             <div className="file">
               <span title={p.source.path ?? p.source.name}>{p.source.name}</span>
-              <b>{p.source.duration ? fmtShort(p.source.duration) : 'pronto'}</b>
+              <b>pronto</b>
             </div>
           ) : (
-            <p>Escolha uma música no computador. O Demucs roda local e devolve vocal, bateria, baixo, outros, piano e guitarra — nada sai da máquina.</p>
+            <p>Escolha uma música no computador. Tudo roda local, nada sai da máquina.</p>
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <button className="btn" onClick={p.onPickSource}>
@@ -74,53 +72,92 @@ export function SeparatorSheet(p: Props) {
         </section>
 
         <section>
-          <h4>2 · modelo</h4>
-          <select value={p.model} onChange={(e) => p.onModel(e.target.value)} disabled={p.running}>
-            {MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
+          <h4>2 · receita</h4>
+          <div className="recipes">
+            {RECIPES.map((r) => (
+              <button
+                key={r.id}
+                className={`recipe${p.recipe === r.id ? ' on' : ''}`}
+                onClick={() => p.onRecipe(r.id)}
+                aria-pressed={p.recipe === r.id}
+              >
+                <span className="rt">
+                  {r.title}
+                  <em>{r.stems}</em>
+                </span>
+                <span className="rd">{r.detail}</span>
+              </button>
             ))}
-          </select>
+          </div>
+
+          {p.recipe === 'modelo' && (
+            <select value={p.model} onChange={(e) => p.onModel(e.target.value)} style={{ marginTop: 10 }}>
+              {MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {p.recipe === 'banda' && !asReady && (
+            <p style={{ marginTop: 10, color: 'var(--chalk-2)' }}>
+              A banda completa precisa do <code>audio-separator</code> para abrir a bateria em seis
+              peças. Sem ele, use “Seis stems”.
+            </p>
+          )}
         </section>
 
         <section>
           <h4>3 · motor</h4>
-          <div className={`status ${status.checked ? (status.available ? 'ok' : 'warn') : ''}`}>
+          <div className={`status ${p.enginesChecked ? (demucsReady ? 'ok' : 'bad') : ''}`}>
             <span className="dot" />
-            {!status.checked
-              ? 'verificando Demucs…'
-              : status.available
-                ? `Demucs ${status.version ?? ''} · ${status.python} · torch ${status.torch ?? ''}`
-                : 'Demucs não encontrado neste computador'}
+            {!p.enginesChecked
+              ? 'verificando…'
+              : demucsReady
+                ? `Demucs ${p.engines.demucs?.version} · ${p.engines.demucs?.python}`
+                : 'Demucs não encontrado'}
           </div>
-          {status.checked && !status.available && (
+          <div className={`status ${p.enginesChecked ? (asReady ? 'ok' : 'warn') : ''}`} style={{ marginTop: 6 }}>
+            <span className="dot" />
+            {!p.enginesChecked
+              ? ''
+              : asReady
+                ? `audio-separator ${p.engines.audioSeparator?.version}`
+                : 'audio-separator não encontrado (receitas extras)'}
+          </div>
+
+          {p.enginesChecked && !demucsReady && (
             <>
-              <p style={{ marginTop: 10 }}>
-                A separação acontece num processo Python local. Instale uma vez e o botão funciona:
-              </p>
+              <p style={{ marginTop: 10 }}>A separação roda num processo Python local. Instale uma vez:</p>
               <code className="code" style={{ marginTop: 8 }}>
                 pip install demucs
               </code>
-              <p style={{ marginTop: 10 }}>
-                Sem isso, você ainda pode importar os arquivos que já tenha separado.
-              </p>
-              <button className="btn ghost" style={{ marginTop: 10 }} onClick={p.onCheck}>
-                Verificar de novo
-              </button>
+            </>
+          )}
+          {p.enginesChecked && !asReady && (
+            <>
+              <p style={{ marginTop: 10 }}>Para bateria em peças e modelos RoFormer:</p>
+              <code className="code" style={{ marginTop: 8 }}>
+                pip install audio-separator
+              </code>
             </>
           )}
         </section>
 
         {p.running && (
           <section>
-            <h4>{p.progress?.phase === 'loading' ? 'carregando stems' : 'separando'}</h4>
+            <h4>
+              {p.stage && p.stage.total > 1 ? `estágio ${p.stage.stage} de ${p.stage.total}` : 'separando'}
+            </h4>
             <div className="progress">
               <i style={{ width: `${p.progress?.percent ?? 2}%` }} />
             </div>
             <div className="status" style={{ marginTop: 8 }}>
               <span className="dot" />
-              {p.progress?.percent ?? 0}% · pode levar alguns minutos em CPU
+              {p.progress?.phase === 'cached'
+                ? 'veio do cache'
+                : `${p.progress?.percent ?? 0}% · CPU leva alguns minutos`}
             </div>
             <button className="btn ghost" style={{ marginTop: 12 }} onClick={p.onCancel}>
               Cancelar
@@ -131,17 +168,17 @@ export function SeparatorSheet(p: Props) {
         {p.error && (
           <section>
             <h4>erro</h4>
-            <p style={{ color: 'var(--danger)' }}>{p.error}</p>
+            <p style={{ color: 'var(--danger)', whiteSpace: 'pre-wrap' }}>{p.error}</p>
           </section>
         )}
 
         {p.stems && p.stems.length > 0 && (
           <section>
-            <h4>stems prontos</h4>
+            <h4>{p.stems.length} canais prontos</h4>
             <div className="stems">
-              {p.stems.map((s, i) => (
+              {p.stems.map((s) => (
                 <div className="stemrow" key={s.stem}>
-                  <i style={{ background: trackHex(i) }} />
+                  <i style={{ background: trackHex(slotForStem(s.stem)) }} />
                   <span>{s.stem}</span>
                   <em>{s.duration ? fmtShort(s.duration) : s.name}</em>
                 </div>
@@ -153,9 +190,32 @@ export function SeparatorSheet(p: Props) {
           </section>
         )}
 
+        {!p.stems && (
+          <button
+            className="btn primary"
+            style={{ width: '100%', height: 34 }}
+            disabled={!ready}
+            onClick={p.onRun}
+            title={!p.source ? 'Escolha um arquivo' : !engineReady ? 'Instale o motor primeiro' : ''}
+          >
+            {p.running ? 'separando…' : 'Separar agora'}
+          </button>
+        )}
+
+        {p.tracks.length > 0 && (
+          <section>
+            <h4>4 · re-separar um canal</h4>
+            <p style={{ marginBottom: 10 }}>
+              Aplica outro modelo em cima de um canal que já existe — é assim que se chega a mais
+              stems do que os seis de uma vez.
+            </p>
+            <ReSeparate tracks={p.tracks} models={p.availableModels.length ? p.availableModels : DEEP_MODELS} onRun={p.onReSeparate} disabled={p.running} />
+          </section>
+        )}
+
         {p.cacheMb > 0.1 && (
           <section>
-            <h4>4 · cache</h4>
+            <h4>5 · cache</h4>
             <p>
               {p.cacheMb.toFixed(1)} MB de stems já separados. O mesmo arquivo com o mesmo modelo
               nunca passa pelo Python duas vezes.
@@ -165,19 +225,53 @@ export function SeparatorSheet(p: Props) {
             </button>
           </section>
         )}
-
-        {!p.stems && (
-          <button
-            className="btn primary"
-            style={{ width: '100%', height: 34 }}
-            disabled={!ready}
-            onClick={p.onSeparate}
-            title={!status.available ? 'Instale o Demucs para separar aqui' : !p.source ? 'Escolha um arquivo' : ''}
-          >
-            {p.running ? 'separando…' : 'Separar agora'}
-          </button>
-        )}
       </div>
     </aside>
+  )
+}
+
+function ReSeparate({
+  tracks,
+  models,
+  onRun,
+  disabled,
+}: {
+  tracks: Track[]
+  models: ModelDef[]
+  onRun: (trackId: string, model: string) => void
+  disabled: boolean
+}) {
+  const first = tracks[0]?.id ?? ''
+  const usable = models.filter((m) => m.group !== 'base')
+  const list = usable.length ? usable : models
+  return (
+    <div className="resep">
+      <select defaultValue={first} id="resep-track">
+        {tracks.map((t) => (
+          <option key={t.id} value={t.id} disabled={!t.sourcePath}>
+            {t.name}
+            {t.sourcePath ? '' : ' (sem arquivo)'}
+          </option>
+        ))}
+      </select>
+      <select defaultValue={list[0]?.id} id="resep-model">
+        {list.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </select>
+      <button
+        className="btn"
+        disabled={disabled}
+        onClick={() => {
+          const t = document.getElementById('resep-track') as HTMLSelectElement | null
+          const m = document.getElementById('resep-model') as HTMLSelectElement | null
+          if (t?.value && m?.value) onRun(t.value, m.value)
+        }}
+      >
+        Re-separar
+      </button>
+    </div>
   )
 }

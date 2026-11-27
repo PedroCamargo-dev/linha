@@ -16,6 +16,13 @@ colors:
   chalk-slate: '#6f96b5'
   chalk-mauve: '#b48fb0'
   chalk-bone: '#c9c0a4'
+  chalk-teal: '#74a3a0'
+  chalk-copper: '#b8745a'
+  chalk-olive: '#8f9a5f'
+  chalk-steel: '#6e7f9e'
+  chalk-rose: '#c08a7a'
+  chalk-sage: '#7d9c8a'
+  chalk-lavender: '#9a8fb5'
 typography:
   display:
     fontFamily: 'Archivo, system-ui, sans-serif'
@@ -131,7 +138,11 @@ that are only ever used as data.
   fill, where it means "signal present".
 - **Slate Stick** (#6f96b5): the "other" stem channel.
 - **Mauve Stick** (#b48fb0): the fifth and any further channel.
-- **Bone Stick** (#c9c0a4): reserved for a sixth channel.
+- **Bone Stick** (#c9c0a4): the guitar channel.
+- **Teal Stick** (#74a3a0): a second vocal line (lead, backing, or a duplicated take).
+- **Copper, Olive, Steel, Rose, Sage, Lavender** (#b8745a, #8f9a5f, #6e7f9e, #c08a7a,
+  7d9c8a, #9a8fb5): the six drum pieces, one each — kick, snare, toms, hi-hat, ride,
+  crash. They only appear when a drum stem has been split.
 
 ### Neutral
 - **Board** (#1b241e): the ground of the whole application.
@@ -147,6 +158,11 @@ that are only ever used as data.
 **The One Stick Rule.** A channel's colour identifies the channel and nothing else. It may
 appear on the chip, the cable, the clip outline, the waveform and the meter — never on a
 button, a background fill, or an unrelated icon.
+
+**The Split Stick Rule.** A session may hold twelve channels, so the stick palette is
+thirteen wide: six for base stems, one for a second vocal line, six for drum pieces. A
+sub-stem never borrows its parent's stick — once the drums are opened into six pieces,
+every piece must be countable at a glance.
 
 **The No Glow Rule.** Nothing emits light. No text-shadow, no coloured halo, no gradient
 on a stroke. Emphasis is weight, size and position.

@@ -1,7 +1,21 @@
 import type { Clip, Project, Track } from '../types'
 
 export const TRACK_COLORS = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']
-export const TRACK_HEX = ['#dd6f55', '#d9b44a', '#7fa06a', '#6f96b5', '#b48fb0', '#c9c0a4']
+export const TRACK_HEX = [
+  '#dd6f55', // clay — vocal
+  '#d9b44a', // ochre — drums
+  '#7fa06a', // moss — bass
+  '#6f96b5', // slate — other / instrumental
+  '#b48fb0', // mauve — piano
+  '#c9c0a4', // bone — guitar
+  '#74a3a0', // teal — back-vocal
+  '#b8745a', // copper — kick
+  '#8f9a5f', // olive — snare
+  '#6e7f9e', // steel — toms
+  '#c08a7a', // rose — hi-hat
+  '#7d9c8a', // sage — ride
+  '#9a8fb5', // lavender — crash
+]
 
 export function trackColor(index: number): string {
   return `var(${TRACK_COLORS[index % TRACK_COLORS.length]})`
@@ -9,24 +23,6 @@ export function trackColor(index: number): string {
 
 export function trackHex(index: number): string {
   return TRACK_HEX[index % TRACK_HEX.length]
-}
-
-const STEM_SLOT: Record<string, number> = {
-  vocals: 0,
-  voz: 0,
-  drums: 1,
-  bateria: 1,
-  bass: 2,
-  baixo: 2,
-  other: 3,
-  outros: 3,
-  piano: 4,
-  guitar: 5,
-  guitarra: 5,
-}
-
-export function slotForStem(name: string): number {
-  return STEM_SLOT[name.toLowerCase()] ?? 4
 }
 
 let n = 0
@@ -51,6 +47,7 @@ export function newTrack(opts: {
   color: number
   kind: 'stem' | 'instrument'
   source: string
+  sourcePath?: string
 }): Track {
   return {
     id: uid('trk'),
@@ -63,6 +60,8 @@ export function newTrack(opts: {
     armed: false,
     kind: opts.kind,
     source: opts.source,
+    sourcePath: opts.sourcePath,
+    stem: opts.name,
     clips: [],
   }
 }

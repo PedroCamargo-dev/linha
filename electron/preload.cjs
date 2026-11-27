@@ -1,22 +1,45 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
+
+const listen = (channel, cb) => {
+  const fn = (_e, payload) => cb(payload)
+  ipcRenderer.on(channel, fn)
+  return () => ipcRenderer.removeListener(channel, fn)
+}
 
 contextBridge.exposeInMainWorld('linha', {
   isDesktop: true,
   openAudio: () => ipcRenderer.invoke('dialog:openAudio'),
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || undefined
+    } catch {
+      return undefined
+    }
+  },
   readFile: (p) => ipcRenderer.invoke('fs:read', p),
   appInfo: () => ipcRenderer.invoke('app:info'),
   saveProject: (payload) => ipcRenderer.invoke('project:save', payload),
   openProject: () => ipcRenderer.invoke('project:open'),
+
+  sep: {
+    check: () => ipcRenderer.invoke('sep:check'),
+    models: () => ipcRenderer.invoke('sep:models'),
+    run: (opts) => ipcRenderer.invoke('sep:run', opts),
+    runBytes: (opts) => ipcRenderer.invoke('sep:runBytes', opts),
+    cancel: () => ipcRenderer.invoke('sep:cancel'),
+    cacheSize: () => ipcRenderer.invoke('sep:cacheSize'),
+    modelSize: () => ipcRenderer.invoke('sep:modelSize'),
+    clearCache: () => ipcRenderer.invoke('sep:clearCache'),
+    onProgress: (cb) => listen('sep:progress', cb),
+  },
+
+  // kept so older renderers keep working
   demucs: {
     check: () => ipcRenderer.invoke('demucs:check'),
     separate: (opts) => ipcRenderer.invoke('demucs:separate', opts),
     cancel: () => ipcRenderer.invoke('demucs:cancel'),
     cacheSize: () => ipcRenderer.invoke('demucs:cacheSize'),
     clearCache: () => ipcRenderer.invoke('demucs:clearCache'),
-    onProgress: (cb) => {
-      const fn = (_e, payload) => cb(payload)
-      ipcRenderer.on('demucs:progress', fn)
-      return () => ipcRenderer.removeListener('demucs:progress', fn)
-    },
+    onProgress: (cb) => listen('demucs:progress', cb),
   },
 })

@@ -99,7 +99,42 @@ userData/
 
 `demucs:separate` devolve `{ cached: true }` e pula o spawn quando a pasta existe.
 
-### F3 — Modelos e stems extras — **6s é o padrão**
+### F3 — Modelos e stems extras — **catálogo + receita em dois estágios**
+
+O motor hoje (`electron/separator.cjs`) fala dois backends atrás de um id só:
+
+```
+demucs:htdemucs_6s                                  -> CLI do demucs
+as:MDX23C-DrumSep-aufr33-jarredou.ckpt              -> runner.py + audio-separator
+```
+
+Uma **receita** é um encadeamento: `banda completa` = `demucs:htdemucs_6s`, depois
+`as:MDX23C-DrumSep` em cima do stem `drums`. O segundo estágio recebe os **bytes** do
+primeiro via `sep:runBytes`, então nenhum arquivo intermediário precisa existir no disco
+do usuário.
+
+Medido nesta máquina (CPU, trecho de 24 s de uma música real):
+
+| Estágio | Modelo | Tempo |
+|---|---|---|
+| 1 | `htdemucs_6s` | ~28 s |
+| 2 | `MDX23C-DrumSep` | ~70 s |
+| — | do cache | 2–3 s |
+
+Resultado: 11 canais reais (5 stems + 6 peças de bateria), mais o arquivo de origem.
+
+#### O que não existe em open source
+
+Consultado o registro do `audio-separator` 0.48 (132 modelos): só **5** têm mais de 2
+stems, e o teto é 6. Não há `synth`, `keys`, `lead guitar`, `rhythm guitar` nem
+`backing vocals` como stem — nenhum modelo do registro declara essas saídas. O Moises
+faz esses cortes com modelo proprietário treinado em multitracks licenciados.
+
+O caminho para chegar perto é composição: **re-separar um canal** com um modelo 2-stem.
+A UI já expõe isso (`4 · re-separar um canal`). Um modelo de 8 stems de verdade
+(CP-JKU MSR, BS-RoFormer com 8 cabeças) existe como pesquisa, precisa de GPU e não é pip.
+
+### F3.1 — Modelos e stems extras — **6s é o padrão**
 
 - `htdemucs_6s` é o modelo padrão: 6 stems (`piano` e `guitar` além dos quatro). O mapa
   de cores em `src/lib/project.ts` (`slotForStem`) já tem as duas entradas.
@@ -108,6 +143,14 @@ userData/
 - `--shifts`, `--overlap` e `--float32` devem virar opções avançadas na folha.
 - O `htdemucs_6s` alucina piano/guitarra em material que não tem nenhum dos dois; a UI
   deve sugerir mutar essas linhas quando o RMS delas ficar abaixo de −40 dBFS.
+
+### F3.2 — Catálogo remoto
+
+O catálogo vive em `src/lib/models.ts`, escrito à mão com os ids verificados. O próximo
+passo é ler o `models.json` do `audio-separator` (que já está instalado) e montar a lista
+em tempo de execução: `python -c "from audio_separator.separator import Separator;
+print(Separator().list_supported_model_files())"` devolve 132 modelos com `stems` e
+métricas, o suficiente para a UI mostrar “o que este modelo produz” antes de rodar.
 
 ### F4 — GPU
 
@@ -161,6 +204,17 @@ Formato sugerido:
   ]
 }
 ```
+
+### F7.5 — Instalação do audio-separator
+
+`pip install audio-separator` falha em máquinas sem o pacote `-devel` do Python, porque
+`diffq` compila C. Duas saídas:
+
+1. documentar `sudo dnf install python3.12-devel` (é o que o README faz hoje);
+2. embarcar o motor no sidecar do F8, sem depender do Python do sistema.
+
+Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
+completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
 ### F8 — Sidecar empacotado
 

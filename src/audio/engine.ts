@@ -89,11 +89,16 @@ export class Engine {
 
   playing = false
   metronome = false
+  /** fired when the transport stops on its own, at the end of the arrangement */
+  onEnd: (() => void) | null = null
   private startPos = 0
   private startCtxTime = 0
   private anchorPos = 0
   private loopTimer: number | null = null
   private metroTimer: number | null = null
+  private endTimer: number | null = null
+  /** takes in progress: the arrangement keeps rolling while a take is open */
+  private captures = 0
   private metroNext = 0
   private clickBuffer: AudioBuffer | null = null
   private accentBuffer: AudioBuffer | null = null
@@ -174,11 +179,27 @@ export class Engine {
     const clipCountChanged =
       JSON.stringify(state.tracks.map((t) => t.clips.length)) !==
       JSON.stringify(prev.tracks.map((t) => t.clips.length))
+    const loopChanged =
+      prev.loop.enabled !== state.loop.enabled ||
+      prev.loop.start !== state.loop.start ||
+      prev.loop.end !== state.loop.end
 
-    if (this.playing && clipCountChanged) {
+    if (this.playing && (clipCountChanged || loopChanged)) {
       const pos = this.getPosition()
       this.play(pos)
+    } else if (this.playing) {
+      // editing a clip end changes where the arrangement stops
+      this.armEndStop()
     }
+  }
+
+  /** Last second of audio on the timeline, or 0 for an empty session. */
+  private contentEnd(): number {
+    let end = 0
+    for (const t of this.state.tracks) {
+      for (const c of t.clips) end = Math.max(end, c.start + c.duration)
+    }
+    return end
   }
 
   trackLevel(id: string): number {
@@ -246,6 +267,7 @@ export class Engine {
     this.scheduleWindow(pos, at)
     this.startLoopTimer(pos, at)
     this.startMetronome(pos, at)
+    this.armEndStop()
   }
 
   stop() {
@@ -289,8 +311,10 @@ export class Engine {
   private clearTimers() {
     if (this.loopTimer != null) window.clearTimeout(this.loopTimer)
     if (this.metroTimer != null) window.clearInterval(this.metroTimer)
+    if (this.endTimer != null) window.clearTimeout(this.endTimer)
     this.loopTimer = null
     this.metroTimer = null
+    this.endTimer = null
   }
 
   private stopSources() {
@@ -370,6 +394,31 @@ export class Engine {
       this.loopTimer = window.setTimeout(tick, 40)
     }
     this.loopTimer = window.setTimeout(tick, 40)
+  }
+
+  /**
+   * Stop by itself at the last sample of the arrangement. With a loop region
+   * on, playback is meant to be endless; with a take open, the take can run
+   * past the last clip and must not cut the transport.
+   */
+  private armEndStop() {
+    if (this.endTimer != null) window.clearTimeout(this.endTimer)
+    this.endTimer = null
+    if (!this.playing || this.captures > 0) return
+    const { loop } = this.state
+    if (loop.enabled && loop.end > loop.start) return
+    const end = this.contentEnd()
+    if (end <= 0) return
+
+    const raw = this.startPos + (this.ctx.currentTime - this.startCtxTime)
+    const dueMs = Math.max(0, (end - raw) * 1000)
+    this.endTimer = window.setTimeout(() => {
+      this.endTimer = null
+      if (!this.playing || this.captures > 0) return
+      this.stop()
+      this.anchorPos = end
+      this.onEnd?.()
+    }, dueMs)
   }
 
   /* -------------------------------------------------------- metronome */
@@ -504,26 +553,44 @@ export class Engine {
     }
 
     node.port.postMessage('start')
+    this.captures += 1
+    if (this.endTimer != null) window.clearTimeout(this.endTimer)
+    this.endTimer = null
+
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      this.captures = Math.max(0, this.captures - 1)
+      if (this.captures === 0) this.armEndStop()
+    }
 
     return {
       stop: async () => {
-        if (!finished) {
-          teardown()
-          await done
-        } else {
-          teardown()
+        try {
+          if (!finished) {
+            teardown()
+            await done
+          } else {
+            teardown()
+          }
+          const total = chunks.reduce((n, c) => n + c.length, 0)
+          const buffer = this.ctx.createBuffer(1, Math.max(1, total), this.ctx.sampleRate)
+          const dst = buffer.getChannelData(0)
+          let offset = 0
+          for (const c of chunks) {
+            dst.set(c, offset)
+            offset += c.length
+          }
+          return { buffer, startCtxTime: startFrame / this.ctx.sampleRate }
+        } finally {
+          release()
         }
-        const total = chunks.reduce((n, c) => n + c.length, 0)
-        const buffer = this.ctx.createBuffer(1, Math.max(1, total), this.ctx.sampleRate)
-        const dst = buffer.getChannelData(0)
-        let offset = 0
-        for (const c of chunks) {
-          dst.set(c, offset)
-          offset += c.length
-        }
-        return { buffer, startCtxTime: startFrame / this.ctx.sampleRate }
       },
-      cancel: teardown,
+      cancel: () => {
+        teardown()
+        release()
+      },
     }
   }
 

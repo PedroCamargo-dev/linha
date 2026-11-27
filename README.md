@@ -30,6 +30,18 @@ npm run dist:linux # AppImage + deb
 npm run dist:win   # nsis + portable
 ```
 
+## Receitas de separação
+
+| Receita | O que sai |
+|---|---|
+| **Seis stems** | vocal, guitarra, piano, baixo, bateria, outros (`htdemucs_6s`) |
+| **Banda completa** | os seis acima + bateria aberta em bumbo, caixa, tons, hi-hat, ataque e prato (`MDX23C DrumSep` no canal de bateria) |
+| **Um modelo só** | qualquer modelo do catálogo, sozinho |
+
+Além disso, **qualquer canal pode ser re-separado**: escolha o canal, escolha um modelo 2-stem
+e o Linha troca o canal pelos pedaços. É assim que se chega a mais stems do que os seis de
+uma vez — e é o mecanismo que vai receber os modelos novos que aparecerem.
+
 ## Separar stems
 
 O app procura o Demucs no Python do sistema (aceita `LINHA_PYTHON` para apontar um
@@ -38,6 +50,16 @@ interpretador específico):
 ```bash
 pip install demucs
 ```
+
+Para bateria em seis peças e os modelos RoFormer:
+
+```bash
+pip install audio-separator
+```
+
+> ⚠️ **Atenção:** em algumas distribuições o `audio-separator` pede `diffq`, que compila C e
+> exige o pacote `-devel` do Python (`sudo dnf install python3.12-devel` no Fedora,
+> `sudo apt install python3.12-dev` no Debian/Ubuntu).
 
 Sem Demucs instalado o Linha continua útil: **Importar stems prontos** traz os arquivos
 que você já separou, e **Sessão de exemplo** gera um take sintético para testar
