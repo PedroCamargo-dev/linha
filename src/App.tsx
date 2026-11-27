@@ -60,6 +60,9 @@ export default function App() {
   const barRef = useRef<HTMLSpanElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
   const recJob = useRef<{ capture: Capture; trackId: string } | null>(null)
+  /** synchronous guard: React state is too slow to stop a double click */
+  const busy = useRef(false)
+  const [adding, setAdding] = useState<{ done: number; total: number } | null>(null)
 
   useEffect(() => {
     engine.inputOffset = (Number.isFinite(inputOffset) ? inputOffset : 0) / 1000
@@ -348,7 +351,8 @@ export default function App() {
   )
 
   const runSeparation = useCallback(async () => {
-    if (!window.linha || !source?.path) return
+    if (!window.linha || !source?.path || busy.current) return
+    busy.current = true
     setRunning(true)
     setSepError(null)
     setStems(null)
@@ -417,20 +421,39 @@ export default function App() {
     } finally {
       setRunning(false)
       setSepStage(null)
+      busy.current = false
     }
   }, [model, recipe, say, source])
 
   const addStems = useCallback(async () => {
-    if (!pending) return
-    const created: Track[] = []
-    for (const s of pending) {
-      created.push(await decodeStem({ ...s, source: 'separado' }, 0))
-    }
-    setProject((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
+    if (!pending || busy.current) return
+    busy.current = true
+    const items = pending
+    // clear first: a second click must find nothing to add
     setPending(null)
     setStems(null)
-    setSheetOpen(false)
-    say(`${created.length} canais entraram na sessão.`)
+    setAdding({ done: 0, total: items.length })
+    try {
+      // decode in parallel: each file is off-thread, and peaks are metered as
+      // they land, so the bar still moves
+      let done = 0
+      const created = await Promise.all(
+        items.map(async (item) => {
+          const track = await decodeStem({ ...item, source: 'separado' }, 0)
+          done += 1
+          setAdding({ done, total: items.length })
+          return track
+        }),
+      )
+      setProject((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
+      setSheetOpen(false)
+      say(`${created.length} canais entraram na sessão.`)
+    } catch (err) {
+      say(`Falha ao adicionar: ${(err as Error).message}`, true)
+    } finally {
+      setAdding(null)
+      busy.current = false
+    }
   }, [decodeStem, pending, say])
 
   const importStems = useCallback(async () => {
@@ -445,6 +468,8 @@ export default function App() {
         say('Este canal não tem arquivo em disco para re-separar.', true)
         return
       }
+      if (busy.current) return
+      busy.current = true
       setRunning(true)
       setSepError(null)
       setSepStage({ stage: 1, total: 1 })
@@ -471,6 +496,7 @@ export default function App() {
       } finally {
         setRunning(false)
         setSepStage(null)
+        busy.current = false
       }
     },
     [decodeStem, project.tracks, say],
@@ -939,6 +965,7 @@ export default function App() {
           setRunning(false)
         }}
         onAddStems={() => void addStems()}
+        adding={adding}
         onImportStems={() => void importStems()}
         tracks={project.tracks}
         onReSeparate={(trackId, modelId) => void reSeparate(trackId, modelId)}

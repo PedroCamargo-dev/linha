@@ -25,6 +25,7 @@ type Props = {
   onRun: () => void
   onCancel: () => void
   onAddStems: () => void
+  adding: { done: number; total: number } | null
   onImportStems: () => void
   tracks: Track[]
   onReSeparate: (trackId: string, model: string) => void
@@ -173,7 +174,21 @@ export function SeparatorSheet(p: Props) {
           </section>
         )}
 
-        {p.stems && p.stems.length > 0 && (
+        {p.adding && (
+          <section>
+            <h4>adicionando canais</h4>
+            <div className="progress">
+              <i style={{ width: `${Math.round((p.adding.done / p.adding.total) * 100)}%` }} />
+            </div>
+            <div className="status" style={{ marginTop: 8 }}>
+              <span className="dot" />
+              {p.adding.done} de {p.adding.total} decodificados
+            </div>
+            <p style={{ marginTop: 10 }}>Pode fechar a folha; a sessão continua recebendo os canais.</p>
+          </section>
+        )}
+
+        {!p.adding && p.stems && p.stems.length > 0 && (
           <section>
             <h4>{p.stems.length} canais prontos</h4>
             <div className="stems">
@@ -191,7 +206,7 @@ export function SeparatorSheet(p: Props) {
           </section>
         )}
 
-        {!p.stems && (
+        {!p.stems && !p.adding && (
           <button
             className="btn primary"
             style={{ width: '100%', height: 34 }}
