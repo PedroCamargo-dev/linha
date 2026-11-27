@@ -609,6 +609,68 @@ export default function App() {
     say('Canal novo criado. Ligue o ● nele para gravar.')
   }, [project.tracks.length, say])
 
+  /** Split the selected clip at the playhead — the only honest way to isolate a solo. */
+  const splitAtPlayhead = useCallback(() => {
+    if (!selectedClip) {
+      say('Selecione um clipe e posicione o playhead dentro dele.', true)
+      return
+    }
+    const at = engine.getPosition()
+    setProject((p) => {
+      let done = false
+      const tracks = p.tracks.map((t) => {
+        if (done) return t
+        const index = t.clips.findIndex((c) => c.id === selectedClip)
+        if (index < 0) return t
+        const clip = t.clips[index]
+        const cut = at - clip.start
+        if (cut <= 0.04 || cut >= clip.duration - 0.04) return t
+        done = true
+        const left = { ...clip, duration: cut }
+        const right = {
+          ...clip,
+          id: uid('clip'),
+          start: clip.start + cut,
+          offset: clip.offset + cut,
+          duration: clip.duration - cut,
+          name: clip.name,
+        }
+        const clips = [...t.clips]
+        clips.splice(index, 1, left, right)
+        return { ...t, clips }
+      })
+      return done ? { ...p, tracks } : p
+    })
+    say('Clipe dividido no playhead. Delete o lado que não serve.')
+  }, [engine, say, selectedClip])
+
+  const duplicateTrack = useCallback(() => {
+    let sourceId = ''
+    for (const t of project.tracks) {
+      if (t.clips.some((c) => c.id === selectedClip)) sourceId = t.id
+    }
+    const track = project.tracks.find((t) => t.id === sourceId) ?? project.tracks[0]
+    if (!track) {
+      say('Nenhum canal para duplicar.', true)
+      return
+    }
+    const copy: Track = {
+      ...track,
+      id: uid('trk'),
+      name: `${track.name} 2`,
+      clips: track.clips.map((c) => ({ ...c, id: uid('clip') })),
+      source: 'duplicado',
+    }
+    setProject((p) => {
+      const at = p.tracks.findIndex((t) => t.id === track.id)
+      const tracks = [...p.tracks]
+      tracks.splice(at + 1, 0, copy)
+      return { ...p, tracks }
+    })
+    setSelectedClip(copy.clips[0]?.id ?? null)
+    say(`${track.name} duplicado. Divida com S nos pontos do solo.`)
+  }, [project.tracks, say, selectedClip])
+
   const deleteSelected = useCallback(() => {
     if (!selectedClip) return
     setProject((p) => ({
@@ -647,6 +709,14 @@ export default function App() {
         case 'KeyT':
           addTrack()
           break
+        case 'KeyS':
+          e.preventDefault()
+          splitAtPlayhead()
+          break
+        case 'KeyD':
+          e.preventDefault()
+          duplicateTrack()
+          break
         case 'Home':
           stopAll()
           break
@@ -668,7 +738,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [addTrack, deleteSelected, engine, stopAll, togglePlay, toggleRecord])
+  }, [addTrack, deleteSelected, duplicateTrack, engine, splitAtPlayhead, stopAll, togglePlay, toggleRecord])
 
   /* ------------------------------------------------------------------ wheel */
 
@@ -770,6 +840,8 @@ export default function App() {
           onSelectClip={setSelectedClip}
           onLoop={loopPatch}
           onAddTrack={addTrack}
+          onSplit={splitAtPlayhead}
+          onDuplicate={duplicateTrack}
           empty={
             project.tracks.length === 0 ? (
               <div className="empty">
@@ -904,6 +976,10 @@ export default function App() {
               <dd>metrônomo</dd>
               <dt>T</dt>
               <dd>novo canal</dd>
+              <dt>S</dt>
+              <dd>dividir o clipe no playhead</dd>
+              <dt>D</dt>
+              <dd>duplicar o canal</dd>
               <dt>home</dt>
               <dd>voltar ao início</dd>
               <dt>del</dt>

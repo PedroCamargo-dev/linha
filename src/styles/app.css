@@ -1390,3 +1390,31 @@
   color: var(--chalk-3);
   opacity: 0.85;
 }
+
+.edithint {
+  display: flex;
+  gap: 14px;
+  padding-right: 18px;
+  flex: none;
+}
+.edithint button {
+  font-family: 'Archivo Narrow', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.13em;
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--chalk-3);
+  white-space: nowrap;
+}
+.edithint button:hover {
+  color: var(--chalk);
+}
+.edithint b {
+  font-family: 'Azeret Mono', monospace;
+  font-weight: 400;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+  border: 1px solid var(--line);
+  padding: 1px 3px;
+  margin-left: 3px;
+}

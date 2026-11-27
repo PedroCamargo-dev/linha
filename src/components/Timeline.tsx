@@ -21,6 +21,8 @@ type Props = {
   onSelectClip: (id: string | null) => void
   onLoop: (patch: Partial<Project['loop']>) => void
   onAddTrack: () => void
+  onSplit: () => void
+  onDuplicate: () => void
   empty?: React.ReactNode
 }
 
@@ -42,6 +44,8 @@ export function Timeline(props: Props) {
     onSelectClip,
     onLoop,
     onAddTrack,
+    onSplit,
+    onDuplicate,
     empty,
   } = props
 
@@ -197,6 +201,14 @@ export function Timeline(props: Props) {
               <button onClick={onAddTrack}>+ canal</button>
             </div>
             <div className="dash" />
+            <div className="edithint">
+              <button onClick={onSplit} title="Dividir o clipe selecionado no playhead (S)">
+                dividir <b>S</b>
+              </button>
+              <button onClick={onDuplicate} title="Duplicar o canal selecionado (D)">
+                duplicar <b>D</b>
+              </button>
+            </div>
           </div>
         )}
 
