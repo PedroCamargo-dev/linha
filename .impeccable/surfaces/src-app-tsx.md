@@ -37,7 +37,7 @@ chalks a signal path on the rehearsal-room board, and it refuses the category de
 neon glow on pure black.
 
 **OWN-WORLD:** chalkboard green ground (`#1b241e`) under a faint overhead wash; chalk white
-(`#e8e5d9`) type; five chalk sticks — clay `#d9694f`, ochre `#d9b44a`, moss `#7fa06a`, slate
+(`#e8e5d9`) type; five chalk sticks — clay `#dd6f55`, ochre `#d9b44a`, moss `#7fa06a`, slate
 `#6f96b5`, mauve `#b48fb0`; 1px rules at 16% white, dotted beat grid at 68px; every control
 a plain rectangle with a 1px stroke and no radius past 2px; the transport is a physical bar
 at the bottom; a patch legend at the top binds color to instrument.
