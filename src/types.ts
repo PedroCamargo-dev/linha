@@ -27,6 +27,8 @@ export type Track = {
   armed: boolean
   kind: 'stem' | 'instrument'
   source: string
+  /** which audio input this channel records from (device id) */
+  inputId?: string
   /** where the audio came from on disk, when it is still there (re-separation) */
   sourcePath?: string
   /** the stem name this channel came from, when it came from a model */
@@ -137,6 +139,11 @@ declare global {
         export: (opts: { bytes: Uint8Array; name: string; path?: string }) => Promise<
           { path: string; size: number } | null
         >
+        exportStems: (opts: {
+          files: Array<{ name: string; bytes: Uint8Array }>
+          name: string
+          dir?: string
+        }) => Promise<{ path: string; files: number } | null>
       }
       sep: {
         check: () => Promise<SepCheck>

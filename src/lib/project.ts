@@ -48,6 +48,7 @@ export function newTrack(opts: {
   kind: 'stem' | 'instrument'
   source: string
   sourcePath?: string
+  inputId?: string
 }): Track {
   return {
     id: uid('trk'),
@@ -61,6 +62,7 @@ export function newTrack(opts: {
     kind: opts.kind,
     source: opts.source,
     sourcePath: opts.sourcePath,
+    inputId: opts.inputId,
     stem: opts.name,
     clips: [],
   }

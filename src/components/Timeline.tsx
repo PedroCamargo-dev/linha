@@ -2,6 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { Clip, Project, Track } from '../types'
 import { clamp, fmtShort } from '../lib/format'
 import { getPeaks } from '../audio/peaks'
+
+/** the buffer's own length, so a right-edge trim cannot run past the audio */
+let bufferDurationLookup: (id: string) => number | undefined = () => undefined
+export function setBufferDurationLookup(fn: (id: string) => number | undefined) {
+  bufferDurationLookup = fn
+}
+function getBufferDuration(id: string) {
+  return bufferDurationLookup(id)
+}
 import { trackHex } from '../lib/project'
 import { PatchCell } from './PatchCell'
 import { Waveform } from './Waveform'
@@ -21,8 +30,14 @@ type Props = {
   onSelectClip: (id: string | null) => void
   onLoop: (patch: Partial<Project['loop']>) => void
   onAddTrack: () => void
+  devices: MediaDeviceInfo[]
+  onTrimClip: (trackId: string, clipId: string, patch: Partial<Clip>) => void
   onSplit: () => void
   onDuplicate: () => void
+  onUndo: () => void
+  onRedo: () => void
+  canUndo: boolean
+  canRedo: boolean
   empty?: React.ReactNode
 }
 
@@ -44,8 +59,14 @@ export function Timeline(props: Props) {
     onSelectClip,
     onLoop,
     onAddTrack,
+    devices,
+    onTrimClip,
     onSplit,
     onDuplicate,
+    onUndo,
+    onRedo,
+    canUndo,
+    canRedo,
     empty,
   } = props
 
@@ -137,7 +158,17 @@ export function Timeline(props: Props) {
   } as const
 
   return (
-    <div className="scroller" ref={scrollerRef} onPointerDown={() => onSelectClip(null)}>
+    <div
+      className="scroller"
+      ref={scrollerRef}
+      onPointerDown={(e) => {
+        // a click on the ruler or a channel must not throw away the clip you
+        // selected before placing the playhead
+        const el = e.target as HTMLElement
+        if (el.closest('.clip') || el.closest('.ruler') || el.closest('.pcell')) return
+        onSelectClip(null)
+      }}
+    >
       <div className="inner" style={{ width: PATCH + width }}>
         <div className="rulerrow">
           <div className="corner">
@@ -176,6 +207,7 @@ export function Timeline(props: Props) {
               selected={selectedClip !== null && track.clips.some((c) => c.id === selectedClip)}
               recording={recordingTrack === track.id}
               anySolo={anySolo}
+              devices={devices}
               onUpdate={(patch) => onUpdateTrack(track.id, patch)}
             />
             <div className="lane" style={{ width, ...gridStyle }}>
@@ -188,6 +220,7 @@ export function Timeline(props: Props) {
                   beat={beat}
                   selected={selectedClip === clip.id}
                   onMove={onMoveClip}
+                  onTrim={onTrimClip}
                   onSelect={onSelectClip}
                 />
               ))}
@@ -202,6 +235,12 @@ export function Timeline(props: Props) {
             </div>
             <div className="dash" />
             <div className="edithint">
+              <button onClick={onUndo} disabled={!canUndo} title="Desfazer (Ctrl+Z)">
+                desfazer <b>⌃Z</b>
+              </button>
+              <button onClick={onRedo} disabled={!canRedo} title="Refazer (Ctrl+Shift+Z)">
+                refazer <b>⌃⇧Z</b>
+              </button>
               <button onClick={onSplit} title="Dividir o clipe selecionado no playhead (S)">
                 dividir <b>S</b>
               </button>
@@ -240,10 +279,11 @@ type ClipProps = {
   beat: number
   selected: boolean
   onMove: (trackId: string, clipId: string, start: number) => void
+  onTrim: (trackId: string, clipId: string, patch: Partial<Clip>) => void
   onSelect: (id: string | null) => void
 }
 
-function ClipView({ clip, track, pps, beat, selected, onMove, onSelect }: ClipProps) {
+function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect }: ClipProps) {
   const hex = trackHex(track.color)
   const peak = getPeaks(clip.bufferId)?.peak ?? 0
   const peakDb = peak > 0 ? `${(20 * Math.log10(peak)).toFixed(1).replace('-', '−')} dB` : 'mudo'
@@ -282,6 +322,52 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onSelect }: ClipPr
       onPointerDown={down}
       title={`${clip.name} · take ${clip.take} · ${fmtShort(clip.duration)}`}
     >
+      <div
+        className="chandle l"
+        onPointerDown={(e) => {
+          e.stopPropagation()
+          const startX = e.clientX
+          const o = { start: clip.start, offset: clip.offset, duration: clip.duration }
+          const move = (ev: PointerEvent) => {
+            const dt = (ev.clientX - startX) / pps
+            const d = Math.max(-o.duration + 0.05, Math.min(dt, o.offset))
+            const snapped = Math.round(d / beat) * beat
+            onTrim(track.id, clip.id, {
+              start: o.start + snapped,
+              offset: Math.max(0, o.offset + snapped),
+              duration: Math.max(0.05, o.duration - snapped),
+            })
+          }
+          const up = () => {
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', up)
+          }
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', up)
+        }}
+      />
+      <div
+        className="chandle r"
+        onPointerDown={(e) => {
+          e.stopPropagation()
+          const startX = e.clientX
+          const o = { duration: clip.duration }
+          const maxDur = (getBufferDuration(clip.bufferId) || Infinity) - clip.offset
+          const move = (ev: PointerEvent) => {
+            const dt = (ev.clientX - startX) / pps
+            const snapped = Math.round((o.duration + dt) / beat) * beat
+            onTrim(track.id, clip.id, {
+              duration: Math.max(0.05, Math.min(maxDur, snapped)),
+            })
+          }
+          const up = () => {
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', up)
+          }
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', up)
+        }}
+      />
       <div className="chead">
         <span>
           <span className="take">T{clip.take}</span> {clip.name}

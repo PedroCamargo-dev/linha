@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Engine, type Capture } from './audio/engine'
 import { computePeaks, putPeaks } from './audio/peaks'
 import { buildDemo } from './audio/demo'
-import { Timeline } from './components/Timeline'
+import { Timeline, setBufferDurationLookup } from './components/Timeline'
 import { Transport } from './components/Transport'
 import { SeparatorSheet, type StemResult } from './components/SeparatorSheet'
 import { emptyProject, newClip, newTrack, projectDuration, uid, trackHex } from './lib/project'
@@ -25,6 +25,11 @@ export default function App() {
   const engine = engineRef.current
 
   const [project, setProject] = useState<Project>(emptyProject)
+  const projectRef = useRef(project)
+  projectRef.current = project
+  const past = useRef<Project[]>([])
+  const future = useRef<Project[]>([])
+  const [histVersion, setHistVersion] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [recordingTrack, setRecordingTrack] = useState<string | null>(null)
   const [selectedClip, setSelectedClip] = useState<string | null>(null)
@@ -86,6 +91,41 @@ export default function App() {
     setDirty(true)
   }, [project])
 
+  /** every mutation goes through here so Ctrl+Z has something to undo */
+  const commit = useCallback((updater: (p: Project) => Project) => {
+    const prev = projectRef.current
+    const next = updater(prev)
+    if (next === prev) return
+    past.current.push(prev)
+    if (past.current.length > 80) past.current.shift()
+    future.current = []
+    projectRef.current = next
+    setProject(next)
+    setHistVersion((v) => v + 1)
+  }, [])
+
+  const undo = useCallback(() => {
+    const prev = past.current.pop()
+    if (!prev) return
+    future.current.push(projectRef.current)
+    projectRef.current = prev
+    setProject(prev)
+    setHistVersion((v) => v + 1)
+    setSelectedClip(null)
+  }, [])
+
+  const redo = useCallback(() => {
+    const next = future.current.pop()
+    if (!next) return
+    past.current.push(projectRef.current)
+    projectRef.current = next
+    setProject(next)
+    setHistVersion((v) => v + 1)
+  }, [])
+
+  const canUndo = histVersion >= 0 && past.current.length > 0
+  const canRedo = histVersion >= 0 && future.current.length > 0
+
   const duration = useMemo(() => projectDuration(project.tracks), [project.tracks])
   const anySolo = project.tracks.some((t) => t.solo)
 
@@ -95,6 +135,10 @@ export default function App() {
   }, [])
 
   /* ---------------------------------------------------------- engine sync */
+
+  useEffect(() => {
+    setBufferDurationLookup((id) => engine.getBuffer(id)?.duration)
+  }, [engine])
 
   useEffect(() => {
     engine.sync({
@@ -214,7 +258,7 @@ export default function App() {
         }
       }
       if (created.length) {
-        setProject((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
+        commit((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
         const withPath = items.find((i) => i.path)
         if (withPath) setSource((prev) => prev ?? { name: withPath.name, path: withPath.path })
       }
@@ -285,13 +329,13 @@ export default function App() {
       track.clips.push(newClip(bufferId, s.name, 0, s.buffer.duration, 1))
       return track
     })
-    setProject({
+    commit(() => ({
       ...emptyProject(),
       name: 'Nada a Perder — ensaio',
       bpm: 128,
       tracks,
       loop: { enabled: false, start: 0, end: 2 * (60 / 128) * 4 },
-    })
+    }))
     say('Sessão de exemplo gerada aqui no computador. Áudio sintético, nada baixado.')
   }, [engine, say])
 
@@ -452,7 +496,7 @@ export default function App() {
           return track
         }),
       )
-      setProject((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
+      commit((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
       setSheetOpen(false)
       say(`${created.length} canais entraram na sessão.`)
     } catch (err) {
@@ -492,7 +536,7 @@ export default function App() {
         for (const s of sortStems(res.stems)) {
           created.push(await decodeStem({ ...s, source: 'reseparado' }, at))
         }
-        setProject((p) => ({
+        commit((p) => ({
           ...p,
           tracks: [...p.tracks.filter((t) => t.id !== trackId), ...created],
         }))
@@ -563,7 +607,7 @@ export default function App() {
           return
         }
 
-        setProject((p) => ({
+        commit((p) => ({
           ...p,
           tracks: p.tracks.map((t) => {
             if (t.id !== job.trackId) return t
@@ -587,7 +631,11 @@ export default function App() {
       return
     }
     try {
-      const capture = await engine.startCapture(deviceId || undefined)
+      if (!engine.playing) {
+        say(`Contando ${project.beatsPerBar} tempos…`)
+        await engine.countIn(project.beatsPerBar)
+      }
+      const capture = await engine.startCapture(armed.inputId || deviceId || undefined)
       void refreshInputs()
       await engine.resume()
       if (!engine.playing) {
@@ -599,7 +647,7 @@ export default function App() {
     } catch (err) {
       say(`Sem entrada de áudio: ${(err as Error).message}`, true)
     }
-  }, [deviceId, engine, inputOffset, project.tracks, refreshInputs, say])
+  }, [deviceId, engine, inputOffset, project.beatsPerBar, project.tracks, refreshInputs, say])
 
   /* ---------------------------------------------------------- input monitor */
 
@@ -609,7 +657,8 @@ export default function App() {
       engine.closeInputMonitor()
       return
     }
-    engine.openInputMonitor(deviceId || undefined).catch(() => {
+    engine.closeInputMonitor()
+    engine.openInputMonitor(armed.inputId || deviceId || undefined).catch(() => {
       /* no device: the meter just stays at zero */
     })
   }, [deviceId, engine, project.tracks])
@@ -669,7 +718,7 @@ export default function App() {
           mapped.set(id, newId)
         }
 
-        setProject((p) => ({
+        commit((p) => ({
           ...p,
           bpm: Math.round((p.bpm / factor) * 100) / 100,
           loop: { ...p.loop, start: p.loop.start * factor, end: p.loop.end * factor },
@@ -761,16 +810,72 @@ export default function App() {
     }
   }, [engine, project.name, project.tracks, say])
 
+  const exportStems = useCallback(
+    async (overrideDir?: string) => {
+      if (!window.linha) return
+      if (busy.current) return
+      const end = projectDuration(project.tracks)
+      if (!end) {
+        say('Não há áudio para exportar.', true)
+        return
+      }
+      busy.current = true
+      try {
+        const sr = engine.ctx.sampleRate
+        const files: Array<{ name: string; bytes: Uint8Array }> = []
+        let index = 0
+        for (const track of project.tracks) {
+          index += 1
+          if (track.mute) continue
+          const offline = new OfflineAudioContext(2, Math.ceil((end + 0.2) * sr), sr)
+          const gain = offline.createGain()
+          gain.gain.value = track.volume
+          const pan = offline.createStereoPanner()
+          pan.pan.value = track.pan
+          gain.connect(pan)
+          pan.connect(offline.destination)
+          for (const clip of track.clips) {
+            const buffer = engine.getBuffer(clip.bufferId)
+            if (!buffer) continue
+            const src = offline.createBufferSource()
+            src.buffer = buffer
+            src.connect(gain)
+            src.start(clip.start, clip.offset, clip.duration)
+          }
+          const rendered = await offline.startRendering()
+          const safe = track.name.replace(/[\\/:*?"<>|]/g, '-')
+          files.push({ name: `${String(index).padStart(2, '0')} ${safe}`, bytes: encodeWav(rendered) })
+        }
+        if (!files.length) {
+          say('Todos os canais estão mudos.', true)
+          return
+        }
+        const res = await window.linha.audio.exportStems({
+          files,
+          name: project.name,
+          dir: overrideDir,
+        })
+        if (res) say(`${res.files} stems exportados em ${res.path.split('/').pop()}/`)
+      } catch (err) {
+        say(`Não consegui exportar: ${(err as Error).message}`, true)
+      } finally {
+        busy.current = false
+      }
+    },
+    [engine, project.name, project.tracks, say],
+  )
+
   /* --------------------------------------------------------------- session */
 
-  const saveSession = useCallback(async (saveAs = false, overridePath?: string) => {
+  const saveSession = useCallback(
+    async (saveAs = false, overridePath?: string, quiet = false) => {
     if (!window.linha) {
       say('Salvar sessão acontece no app instalado.', true)
       return
     }
-    if (saving) return
-    setSaving(true)
-    try {
+      if (saving) return
+      setSaving(true)
+      try {
       const audio: Array<{ key: string; bytes: Uint8Array }> = []
       const seen = new Set<string>()
       for (const t of project.tracks) {
@@ -800,14 +905,16 @@ export default function App() {
         skipDirty.current = true
         setDirty(false)
         setSessionPath(res.path)
-        say(`Sessão salva · ${res.files} áudio(s) · ${res.path.split('/').pop()}`)
+        if (!quiet) say(`Sessão salva · ${res.files} áudio(s) · ${res.path.split('/').pop()}`)
       }
     } catch (err) {
       say(`Não consegui salvar: ${(err as Error).message}`, true)
-    } finally {
-      setSaving(false)
-    }
-  }, [engine, inputOffset, project, say, saving, sessionPath])
+      } finally {
+        setSaving(false)
+      }
+    },
+    [engine, inputOffset, project, say, saving, sessionPath],
+  )
 
   const openSession = useCallback(async (overridePath?: string) => {
     if (!window.linha) return
@@ -853,14 +960,18 @@ export default function App() {
       }
 
       skipDirty.current = true
-      setProject({
+      const loaded: Project = {
         name: res.session.name,
         bpm: res.session.bpm,
         beatsPerBar: res.session.beatsPerBar,
         loop: res.session.loop,
         tracks,
         duration: projectDuration(tracks),
-      })
+      }
+      past.current = []
+      future.current = []
+      projectRef.current = loaded
+      setProject(loaded)
       if (typeof res.session.inputOffset === 'number') setInputOffset(res.session.inputOffset)
       setSelectedClip(null)
       setDirty(false)
@@ -885,10 +996,18 @@ export default function App() {
     }
   }, [engine, exportMix, openSession, saveSession])
 
+  useEffect(() => {
+    if (!sessionPath || !dirty || saving) return
+    const id = window.setInterval(() => {
+      void saveSession(false, sessionPath, true)
+    }, 60000)
+    return () => window.clearInterval(id)
+  }, [dirty, saveSession, saving, sessionPath])
+
   /* --------------------------------------------------------------- editing */
 
   const updateTrack = useCallback((id: string, patch: Partial<Track>) => {
-    setProject((p) => ({
+    commit((p) => ({
       ...p,
       tracks: p.tracks.map((t) => {
         // one armed channel at a time: recording always has a single target
@@ -902,7 +1021,7 @@ export default function App() {
   }, [])
 
   const moveClip = useCallback((trackId: string, clipId: string, start: number) => {
-    setProject((p) => ({
+    commit((p) => ({
       ...p,
       tracks: p.tracks.map((t) =>
         t.id !== trackId
@@ -914,7 +1033,7 @@ export default function App() {
 
   const addTrack = useCallback(() => {
     const idx = project.tracks.length
-    setProject((p) => ({
+    commit((p) => ({
       ...p,
       tracks: [
         ...p.tracks,
@@ -932,37 +1051,39 @@ export default function App() {
   /** Split the selected clip at the playhead — the only honest way to isolate a solo. */
   const splitAtPlayhead = useCallback(() => {
     if (!selectedClip) {
-      say('Selecione um clipe e posicione o playhead dentro dele.', true)
+      say('Selecione um clipe primeiro.', true)
       return
     }
     const at = engine.getPosition()
-    setProject((p) => {
-      let done = false
-      const tracks = p.tracks.map((t) => {
-        if (done) return t
+    const track = projectRef.current.tracks.find((t) => t.clips.some((c) => c.id === selectedClip))
+    const clip = track?.clips.find((c) => c.id === selectedClip)
+    if (!track || !clip) return
+    const cut = at - clip.start
+    if (cut <= 0.04 || cut >= clip.duration - 0.04) {
+      say('O playhead precisa estar dentro do clipe selecionado.', true)
+      return
+    }
+    commit((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => {
+        if (t.id !== track.id) return t
         const index = t.clips.findIndex((c) => c.id === selectedClip)
-        if (index < 0) return t
-        const clip = t.clips[index]
-        const cut = at - clip.start
-        if (cut <= 0.04 || cut >= clip.duration - 0.04) return t
-        done = true
-        const left = { ...clip, duration: cut }
+        const c = t.clips[index]
+        const left = { ...c, duration: cut }
         const right = {
-          ...clip,
+          ...c,
           id: uid('clip'),
-          start: clip.start + cut,
-          offset: clip.offset + cut,
-          duration: clip.duration - cut,
-          name: clip.name,
+          start: c.start + cut,
+          offset: c.offset + cut,
+          duration: c.duration - cut,
         }
         const clips = [...t.clips]
         clips.splice(index, 1, left, right)
         return { ...t, clips }
-      })
-      return done ? { ...p, tracks } : p
-    })
-    say('Clipe dividido no playhead. Delete o lado que não serve.')
-  }, [engine, say, selectedClip])
+      }),
+    }))
+    say('Clipe dividido. Delete o lado que não serve ou use Ctrl+Z.')
+  }, [commit, engine, say, selectedClip])
 
   const duplicateTrack = useCallback(() => {
     let sourceId = ''
@@ -981,7 +1102,7 @@ export default function App() {
       clips: track.clips.map((c) => ({ ...c, id: uid('clip') })),
       source: 'duplicado',
     }
-    setProject((p) => {
+    commit((p) => {
       const at = p.tracks.findIndex((t) => t.id === track.id)
       const tracks = [...p.tracks]
       tracks.splice(at + 1, 0, copy)
@@ -993,7 +1114,7 @@ export default function App() {
 
   const deleteSelected = useCallback(() => {
     if (!selectedClip) return
-    setProject((p) => ({
+    commit((p) => ({
       ...p,
       tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => c.id !== selectedClip) })),
     }))
@@ -1018,7 +1139,7 @@ export default function App() {
           void toggleRecord()
           break
         case 'KeyL':
-          setProject((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))
+          commit((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))
           break
         case 'KeyK':
           setMetro((m) => {
@@ -1028,6 +1149,19 @@ export default function App() {
           break
         case 'KeyT':
           addTrack()
+          break
+        case 'KeyZ':
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault()
+            if (e.shiftKey) redo()
+            else undo()
+          }
+          break
+        case 'KeyY':
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault()
+            redo()
+          }
           break
         case 'KeyS':
           e.preventDefault()
@@ -1071,11 +1205,13 @@ export default function App() {
     duplicateTrack,
     engine,
     openSession,
+    redo,
     saveSession,
     splitAtPlayhead,
     stopAll,
     togglePlay,
     toggleRecord,
+    undo,
   ])
 
   /* ------------------------------------------------------------------ wheel */
@@ -1097,7 +1233,7 @@ export default function App() {
 
   const loopPatch = useCallback(
     (patch: Partial<Project['loop']>) => {
-      setProject((p) => ({ ...p, loop: { ...p.loop, ...patch } }))
+      commit((p) => ({ ...p, loop: { ...p.loop, ...patch } }))
       if (engine.playing) window.setTimeout(() => engine.play(engine.getPosition()), 0)
     },
     [engine],
@@ -1114,7 +1250,7 @@ export default function App() {
         <div className="session">
           <input
             value={project.name}
-            onChange={(e) => setProject((p) => ({ ...p, name: e.target.value }))}
+            onChange={(e) => commit((p) => ({ ...p, name: e.target.value }))}
             aria-label="Nome da sessão"
             spellCheck={false}
           />
@@ -1158,7 +1294,15 @@ export default function App() {
           <button className="btn" onClick={openFiles} title="Importar áudio para a sessão">
             Importar
           </button>
-          <button className="btn ghost" onClick={() => void exportMix()} title="Exportar a mixagem em WAV">
+          <button
+            className="btn ghost"
+            onClick={() => void exportMix()}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              void exportStems()
+            }}
+            title="Exportar mixagem em WAV (clique direito: exportar cada canal)"
+          >
             Exportar
           </button>
           <button className="btn primary" onClick={() => setSheetOpen(true)}>
@@ -1193,8 +1337,23 @@ export default function App() {
           onSelectClip={setSelectedClip}
           onLoop={loopPatch}
           onAddTrack={addTrack}
+          devices={devices}
+          onTrimClip={(trackId, clipId, patch) =>
+            commit((p) => ({
+              ...p,
+              tracks: p.tracks.map((t) =>
+                t.id !== trackId
+                  ? t
+                  : { ...t, clips: t.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)) },
+              ),
+            }))
+          }
           onSplit={splitAtPlayhead}
           onDuplicate={duplicateTrack}
+          onUndo={undo}
+          onRedo={redo}
+          canUndo={canUndo}
+          canRedo={canRedo}
           empty={
             project.tracks.length === 0 ? (
               <div className="empty">
@@ -1262,8 +1421,8 @@ export default function App() {
         onPlay={() => void togglePlay()}
         onStop={stopAll}
         onRecord={() => void toggleRecord()}
-        onBpm={(v) => setProject((p) => ({ ...p, bpm: v }))}
-        onLoop={() => setProject((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))}
+        onBpm={(v) => commit((p) => ({ ...p, bpm: v }))}
+        onLoop={() => commit((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))}
         onMetro={() =>
           setMetro((m) => {
             engine.setMetronome(!m)
@@ -1344,6 +1503,12 @@ export default function App() {
               <dd>dividir o clipe no playhead</dd>
               <dt>D</dt>
               <dd>duplicar o canal</dd>
+              <dt>Ctrl Z</dt>
+              <dd>desfazer</dd>
+              <dt>Ctrl ⇧ Z</dt>
+              <dd>refazer</dd>
+              <dt>clique direito</dt>
+              <dd>em Exportar: um WAV por canal</dd>
               <dt>home</dt>
               <dd>voltar ao início</dd>
               <dt>del</dt>

@@ -213,6 +213,27 @@ ipcMain.handle('audio:export', async (_e, { bytes, name, path: target }) => {
   return { path: filePath, size: bytes.byteLength }
 })
 
+ipcMain.handle('audio:exportStems', async (_e, { files, name, dir: target }) => {
+  let dir = target || null
+  if (!dir) {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Escolher pasta para os stems',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    dir = res.filePaths[0]
+  }
+  const folder = path.join(dir, (name || 'stems').replace(/[\\/:*?"<>|]/g, '-'))
+  await fs.mkdir(folder, { recursive: true })
+  let count = 0
+  for (const f of files) {
+    const safe = String(f.name).replace(/[\\/:*?"<>|]/g, '-')
+    await fs.writeFile(path.join(folder, `${safe}.wav`), Buffer.from(f.bytes))
+    count += 1
+  }
+  return { path: folder, files: count }
+})
+
 /* ---------------------------------------------------------- separation */
 
 ipcMain.handle('sep:check', () => separator.check())

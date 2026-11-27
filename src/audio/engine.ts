@@ -261,6 +261,22 @@ export class Engine {
     return Math.max(this.startPos, raw)
   }
 
+  /** Clicks for `beats` beats, no playback, then resolves. */
+  async countIn(beats: number): Promise<void> {
+    await this.resume()
+    const beat = 60 / this.state.bpm
+    const at = this.ctx.currentTime + 0.08
+    for (let i = 0; i < beats; i++) {
+      const src = this.ctx.createBufferSource()
+      src.buffer = i === 0 ? this.accentBuffer : this.clickBuffer
+      const g = this.ctx.createGain()
+      g.gain.value = 0.7
+      src.connect(g).connect(this.master)
+      src.start(at + i * beat)
+    }
+    await new Promise((r) => window.setTimeout(r, (beats * beat + 0.08) * 1000))
+  }
+
   async play(from?: number) {
     await this.resume()
     this.clearTimers()
@@ -377,10 +393,24 @@ export class Engine {
 
     const src = this.ctx.createBufferSource()
     src.buffer = buffer
-    src.connect(nodes.input)
-    src.start(Math.max(when, this.ctx.currentTime), offset, duration)
+    // 4 ms at each end: a cut, a trim or a take seam never clicks
+    const fade = this.ctx.createGain()
+    const t0 = Math.max(when, this.ctx.currentTime)
+    const fd = Math.min(0.004, duration / 4)
+    fade.gain.setValueAtTime(0, t0)
+    fade.gain.linearRampToValueAtTime(1, t0 + fd)
+    fade.gain.setValueAtTime(1, Math.max(t0 + fd, t0 + duration - fd))
+    fade.gain.linearRampToValueAtTime(0, t0 + duration)
+    src.connect(fade)
+    fade.connect(nodes.input)
+    src.start(t0, offset, duration)
     this.sources.push(src)
     src.onended = () => {
+      try {
+        fade.disconnect()
+      } catch {
+        /* already gone */
+      }
       this.sources = this.sources.filter((s) => s !== src)
     }
   }

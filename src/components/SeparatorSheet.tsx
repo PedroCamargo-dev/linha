@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { SepCheck, Track } from '../types'
 import { MODELS, RECIPES, slotForStem, type ModelDef, type RecipeId } from '../lib/models'
 import { fmtShort } from '../lib/format'
@@ -36,6 +37,25 @@ type Props = {
 const DEEP_MODELS = MODELS.filter((m) => m.group !== 'base')
 
 export function SeparatorSheet(p: Props) {
+  const [now, setNow] = useState(Date.now())
+  const startedAt = useRef<number | null>(null)
+  useEffect(() => {
+    if (p.running) {
+      startedAt.current = startedAt.current ?? Date.now()
+      const t = window.setInterval(() => setNow(Date.now()), 1000)
+      return () => window.clearInterval(t)
+    }
+    startedAt.current = null
+  }, [p.running])
+
+  const pct = p.progress?.percent ?? 0
+  let eta = ''
+  if (p.running && pct > 4 && startedAt.current) {
+    const elapsed = (now - startedAt.current) / 1000
+    const left = Math.max(0, elapsed / (pct / 100) - elapsed)
+    eta = left > 90 ? `~${Math.round(left / 60)} min restantes` : `~${Math.round(left)} s restantes`
+  }
+
   const demucsReady = !!p.engines.demucs
   const asReady = !!p.engines.audioSeparator
   const needsAs = p.recipe === 'moises' || p.recipe === 'drumsep'
@@ -157,9 +177,8 @@ export function SeparatorSheet(p: Props) {
             </div>
             <div className="status" style={{ marginTop: 8 }}>
               <span className="dot" />
-              {p.progress?.phase === 'cached'
-                ? 'veio do cache'
-                : `${p.progress?.percent ?? 0}% · CPU leva alguns minutos`}
+              {p.progress?.phase === 'cached' ? 'veio do cache' : `${pct}%`}
+              {eta && <span style={{ marginLeft: 8, opacity: 0.8 }}>{eta}</span>}
             </div>
             <button className="btn ghost" style={{ marginTop: 12 }} onClick={p.onCancel}>
               Cancelar

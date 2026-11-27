@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('linha', {
   audio: {
     stretch: (opts) => ipcRenderer.invoke('audio:stretch', opts),
     export: (opts) => ipcRenderer.invoke('audio:export', opts),
+    exportStems: (opts) => ipcRenderer.invoke('audio:exportStems', opts),
   },
 
   sep: {

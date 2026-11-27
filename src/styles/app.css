@@ -1530,3 +1530,52 @@
     display: none;
   }
 }
+
+.edithint button[disabled] {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pc-input {
+  margin: 6px 0 0 21px;
+  width: calc(100% - 21px);
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted var(--line-2);
+  color: var(--c1);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+  padding: 0 0 1px;
+  flex: none;
+}
+.pc-input:focus {
+  outline: none;
+  border-bottom-color: var(--c1);
+}
+.pc-input option {
+  background: var(--board-2);
+  color: var(--chalk);
+}
+
+.chandle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  z-index: 3;
+  cursor: ew-resize;
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+.chandle.l {
+  left: 0;
+}
+.chandle.r {
+  right: 0;
+}
+.clip:hover .chandle,
+.clip.sel .chandle {
+  opacity: 1;
+  background: color-mix(in srgb, var(--k) 55%, transparent);
+}

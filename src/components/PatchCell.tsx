@@ -9,10 +9,11 @@ type Props = {
   selected: boolean
   recording: boolean
   anySolo: boolean
+  devices: MediaDeviceInfo[]
   onUpdate: (patch: Partial<Track>) => void
 }
 
-export function PatchCell({ track, index, selected, recording, anySolo, onUpdate }: Props) {
+export function PatchCell({ track, index, selected, recording, anySolo, devices, onUpdate }: Props) {
   const hex = trackHex(track.color)
   const dimmed = (anySolo && !track.solo) || track.mute
 
@@ -35,7 +36,25 @@ export function PatchCell({ track, index, selected, recording, anySolo, onUpdate
         />
       </div>
 
-      <div className={`pc-src${track.armed ? ' arm' : ''}`}>{track.source}</div>
+      {track.armed && devices.length > 0 ? (
+        <select
+          className={`pc-input${track.armed ? ' arm' : ''}`}
+          value={track.inputId ?? ''}
+          onChange={(e) => onUpdate({ inputId: e.target.value || undefined })}
+          onPointerDown={(e) => e.stopPropagation()}
+          aria-label={`Entrada de áudio de ${track.name}`}
+          title="Qual entrada este canal grava"
+        >
+          <option value="">entrada padrão</option>
+          {devices.map((d, i) => (
+            <option key={d.deviceId || i} value={d.deviceId}>
+              {d.label || `entrada ${i + 1}`}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div className={`pc-src${track.armed ? ' arm' : ''}`}>{track.source}</div>
+      )}
 
       <Cable hex={hex} armed={track.armed} live={recording} />
 
