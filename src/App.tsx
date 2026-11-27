@@ -35,6 +35,7 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false)
   const [toast, setToast] = useState<{ msg: string; bad?: boolean } | null>(null)
   const [dragOver, setDragOver] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [device, setDevice] = useState('entrada padrão')
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [deviceId, setDeviceId] = useState('')
@@ -533,6 +534,15 @@ export default function App() {
         </div>
 
         <div className="actions">
+          <button
+            className="btn ghost"
+            onClick={() => setHelpOpen((v) => !v)}
+            title="Atalhos de teclado"
+            aria-label="Atalhos de teclado"
+            aria-expanded={helpOpen}
+          >
+            Atalhos
+          </button>
           <button className="btn" onClick={openFiles} title="Abrir áudio do computador">
             Abrir áudio
           </button>
@@ -583,11 +593,22 @@ export default function App() {
                   <button className="btn" onClick={() => setSheetOpen(true)}>
                     Separar com Demucs
                   </button>
-                  <button className="btn" onClick={loadDemo}>
+                  <button className="btn ghost" onClick={loadDemo}>
                     Sessão de exemplo
                   </button>
                 </div>
-                <p className="hint">ARRASTE UM ARQUIVO · ESPAÇO TOCA · R GRAVA · T CRIA CANAL</p>
+                <div className="hints">
+                  <span>arraste um arquivo</span>
+                  <span>
+                    <b>espaço</b> toca
+                  </span>
+                  <span>
+                    <b>R</b> grava
+                  </span>
+                  <span>
+                    <b>T</b> cria canal
+                  </span>
+                </div>
               </div>
             ) : null
           }
@@ -662,6 +683,35 @@ export default function App() {
         className="sr"
         onChange={onFileInput}
       />
+
+      {helpOpen && (
+        <>
+          <div className="help-backdrop" onPointerDown={() => setHelpOpen(false)} />
+          <div className="help" role="dialog" aria-label="Atalhos de teclado">
+            <h4>atalhos</h4>
+            <dl>
+              <dt>espaço</dt>
+              <dd>tocar / pausar</dd>
+              <dt>R</dt>
+              <dd>gravar no canal armado</dd>
+              <dt>L</dt>
+              <dd>ligar o loop</dd>
+              <dt>K</dt>
+              <dd>metrônomo</dd>
+              <dt>T</dt>
+              <dd>novo canal</dd>
+              <dt>home</dt>
+              <dd>voltar ao início</dd>
+              <dt>del</dt>
+              <dd>apagar o clipe selecionado</dd>
+              <dt>+ −</dt>
+              <dd>zoom horizontal</dd>
+              <dt>shift + arrastar</dt>
+              <dd>marcar o trecho do loop</dd>
+            </dl>
+          </div>
+        </>
+      )}
 
       <div aria-live="polite" role="status">
         {toast && <div className={`toast${toast.bad ? ' bad' : ''}`}>{toast.msg}</div>}

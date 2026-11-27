@@ -190,6 +190,10 @@ reflows; below 1024 the patch column keeps its width and the legend truncates fi
 app targets desktop only — there is no phone layout, because a DAW without a pointer and a
 timeline is a different product.
 
+The board continues past the last channel: the grid, the patch column's rule and the
+playhead run all the way to the transport bar, so the session never ends in a grey void.
+The ruler counts bars (1, 3, 5 …); timecode belongs to the transport, where it is exact.
+
 Spacing runs on a 3px hairline, 6px tight, 9px base scale. Anything larger is a section
 break, not a preference.
 
@@ -247,6 +251,16 @@ RMS core, so level reads as density and not only as height. Dragging snaps to th
 ### Meter
 Two 3px horizontal bars with a −6 dB tick at 78%. Moss fill. The empty track is 7% chalk —
 present enough to be a scale, quiet enough to disappear.
+
+### Master Group
+Three labelled columns at the right of the transport — SAÍDA (stereo meter with a −6 dB
+reference), ZOOM (− / +) and ENTRADA (audio interface select, sample rate, latency). Each
+column carries a 9.5px caps label; nothing floats unlabelled.
+
+### Help Popover
+A 300px panel under the header, opened by "Atalhos". Keys are set as bordered mono caps,
+the action in body text. It is the only place the shortcut vocabulary is taught, and it is
+available at any time, not just on first run.
 
 ### Separator Sheet
 A 396px panel that slides in from the right over the timeline, board-raised, with a

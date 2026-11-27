@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Clip, Project, Track } from '../types'
-import { clamp, fmtShort, fmtDb } from '../lib/format'
+import { clamp, fmtDb, fmtShort } from '../lib/format'
 import { trackHex } from '../lib/project'
 import { PatchCell } from './PatchCell'
 import { Waveform } from './Waveform'
@@ -142,7 +142,7 @@ export function Timeline(props: Props) {
           <div className="ruler" ref={rulerRef} style={{ width }} onPointerDown={onRulerDown}>
             {labels.map((l) => (
               <div key={l.t} className="tick bar" style={{ left: l.t * pps }}>
-                <span>{fmtShort(l.t)}</span>
+                <span>{l.bar}</span>
               </div>
             ))}
             {project.loop.enabled && project.loop.end > project.loop.start && (
@@ -198,6 +198,11 @@ export function Timeline(props: Props) {
             <div className="dash" />
           </div>
         )}
+
+        <div className="fillrow">
+          <div className="pcell-fill" />
+          <div className="lane fill" style={{ width, ...gridStyle }} />
+        </div>
 
         {project.loop.enabled && project.loop.end > project.loop.start && (
           <div

@@ -128,19 +128,28 @@ export function Transport({
       </div>
 
       <div className="tright">
-        <Meter engine={engine} />
-        <div className="zoom">
-          <button onClick={() => onZoom(Math.max(8, zoom / 1.4))} aria-label="Diminuir zoom">
-            −
-          </button>
-          <button onClick={() => onZoom(Math.min(180, zoom * 1.4))} aria-label="Aumentar zoom">
-            +
-          </button>
-        </div>
-        <div className="device">
-          <span className="l1">
-            {sampleRate ? `${(sampleRate / 1000).toFixed(1)} kHz` : '—'} · {latencyMs.toFixed(1)} ms
+        <div className="tgroup">
+          <span className="thead">
+            <span className="caps">saída</span>
+            <span className="dbref">−6</span>
           </span>
+          <Meter engine={engine} />
+        </div>
+
+        <div className="tgroup">
+          <span className="caps">zoom</span>
+          <div className="zoom">
+            <button onClick={() => onZoom(Math.max(8, zoom / 1.4))} aria-label="Diminuir zoom">
+              −
+            </button>
+            <button onClick={() => onZoom(Math.min(180, zoom * 1.4))} aria-label="Aumentar zoom">
+              +
+            </button>
+          </div>
+        </div>
+
+        <div className="tgroup">
+          <span className="caps">entrada</span>
           {devices.length > 0 ? (
             <select
               className="devicesel"
@@ -159,6 +168,9 @@ export function Transport({
           ) : (
             <span className="l2">{device}</span>
           )}
+          <span className="l1">
+            {sampleRate ? `${(sampleRate / 1000).toFixed(1)} kHz` : '—'} · {latencyMs.toFixed(1)} ms
+          </span>
         </div>
       </div>
     </footer>

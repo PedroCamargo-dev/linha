@@ -126,8 +126,9 @@
   background: rgba(232, 229, 217, 0.14);
 }
 .btn.primary {
-  border-color: var(--line-3);
-  background: rgba(232, 229, 217, 0.06);
+  border-color: rgba(232, 229, 217, 0.62);
+  background: rgba(232, 229, 217, 0.12);
+  color: #f3f1e8;
 }
 .btn.ghost {
   border-color: transparent;
@@ -160,12 +161,16 @@
 .inner {
   position: relative;
   min-width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 /* --- ruler --- */
 .rulerrow {
   position: sticky;
   top: 0;
+  flex: none;
   z-index: 4;
   display: flex;
   height: var(--ruler);
@@ -264,6 +269,7 @@
   display: flex;
   height: var(--row);
   position: relative;
+  flex: none;
 }
 
 .pcell {
@@ -340,9 +346,9 @@
 .pc-src {
   margin: 6px 0 0 21px;
   font-family: 'Azeret Mono', monospace;
-  font-size: 8px;
+  font-size: 8.5px;
   line-height: 1;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--chalk-3);
   white-space: nowrap;
   overflow: hidden;
@@ -354,26 +360,26 @@
 }
 
 .cable {
-  margin: 9px 0 0 21px;
-  height: 7px;
+  margin: 9px -11px 0 21px;
+  height: 9px;
   display: flex;
   align-items: center;
   gap: 0;
   flex: none;
 }
 .cable i {
-  width: 7px;
-  height: 7px;
-  border: 1px solid var(--line-3);
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--line-3);
   border-radius: 50%;
   flex: none;
-  opacity: 0.6;
-  transition: opacity 200ms var(--ease), background 200ms var(--ease);
+  opacity: 0.75;
+  transition: opacity 200ms var(--ease), background 200ms var(--ease), border-color 200ms var(--ease);
 }
 .cable span {
   flex: 1;
-  height: 1.4px;
-  opacity: 0.4;
+  height: 1.8px;
+  opacity: 0.55;
   transition: opacity 260ms var(--ease), transform 320ms var(--ease);
   transform-origin: left center;
 }
@@ -381,7 +387,7 @@
   opacity: 1;
 }
 .cable.armed span {
-  opacity: 0.95;
+  opacity: 1;
   animation: cablerun 460ms var(--ease);
 }
 .cable.live span {
@@ -441,6 +447,10 @@
   color: var(--board);
 }
 .key.rec {
+  color: var(--chalk-3);
+  border-color: var(--line-2);
+}
+.key.rec:hover {
   color: var(--c1);
   border-color: color-mix(in srgb, var(--c1) 55%, transparent);
 }
@@ -458,10 +468,10 @@
 
 .db {
   font-family: 'Azeret Mono', monospace;
-  font-size: 8px;
+  font-size: 8.5px;
   line-height: 1;
   color: var(--chalk-3);
-  width: 26px;
+  width: 30px;
   text-align: right;
   flex: none;
 }
@@ -476,7 +486,7 @@
 }
 .pan .pl {
   font-family: 'Azeret Mono', monospace;
-  font-size: 7.5px;
+  font-size: 8.5px;
   line-height: 1;
   color: var(--chalk-3);
   flex: none;
@@ -488,10 +498,10 @@
 }
 .pan .pv {
   font-family: 'Azeret Mono', monospace;
-  font-size: 7.5px;
+  font-size: 8.5px;
   line-height: 1;
   color: var(--chalk-3);
-  width: 20px;
+  width: 22px;
   text-align: right;
 }
 
@@ -737,9 +747,26 @@
 .tright {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
   padding: 0 18px;
   border-left: 1px solid var(--line);
+}
+.tgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.tgroup .thead {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.tgroup .dbref {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+  letter-spacing: 0.04em;
 }
 .device {
   display: flex;
@@ -1113,6 +1140,7 @@
 
 .addrow {
   display: flex;
+  flex: none;
   height: 40px;
   align-items: center;
   border-bottom: 1px solid var(--line);
@@ -1191,4 +1219,87 @@
 .devicesel option {
   background: var(--board-2);
   color: var(--chalk);
+}
+
+/* the board continues below the last channel, to the transport */
+.fillrow {
+  display: flex;
+  flex: 1;
+  min-height: 26px;
+}
+.pcell-fill {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  flex: none;
+  width: var(--patch);
+  border-right: 1px solid var(--line);
+  background: var(--board);
+}
+.lane.fill {
+  border-bottom: 0;
+}
+
+/* the empty-state shortcuts, as separable items */
+.hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  max-width: none;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  color: var(--chalk-3);
+  letter-spacing: 0.06em;
+}
+.hints b {
+  font-weight: 400;
+  color: var(--chalk-2);
+}
+
+/* keyboard help popover */
+.help {
+  position: fixed;
+  top: calc(var(--header) + 8px);
+  right: 16px;
+  width: 300px;
+  border: 1px solid var(--line-2);
+  background: var(--board-2);
+  z-index: 45;
+  padding: 14px 16px;
+  box-shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.7);
+}
+.help h4 {
+  font-family: 'Archivo Narrow', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--chalk-3);
+  margin-bottom: 10px;
+}
+.help dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px 14px;
+  align-items: baseline;
+}
+.help dt {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  color: var(--chalk);
+  border: 1px solid var(--line-2);
+  padding: 2px 6px;
+  text-align: center;
+  white-space: nowrap;
+}
+.help dd {
+  font-size: 11px;
+  color: var(--chalk-2);
+}
+
+.help-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
 }
