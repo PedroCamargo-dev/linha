@@ -1,7 +1,7 @@
 import type { Clip, Project, Track } from '../types'
 
 export const TRACK_COLORS = ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6']
-export const TRACK_HEX = ['#d9694f', '#d9b44a', '#7fa06a', '#6f96b5', '#b48fb0', '#c9c0a4']
+export const TRACK_HEX = ['#dd6f55', '#d9b44a', '#7fa06a', '#6f96b5', '#b48fb0', '#c9c0a4']
 
 export function trackColor(index: number): string {
   return `var(${TRACK_COLORS[index % TRACK_COLORS.length]})`

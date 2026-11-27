@@ -42,6 +42,12 @@ Sem Demucs instalado o Linha continua útil: **Importar stems prontos** traz os 
 arquivos que você já separou, e **Sessão de exemplo** gera um take sintético para testar
 transporte, loop e gravação.
 
+## Interface de áudio
+
+O seletor no canto inferior direito lista as entradas que o sistema oferece
+(`enumerateDevices`). Escolha a interface antes de armar um canal; a gravação usa
+exatamente essa entrada, sem cancelamento de eco nem ganho automático.
+
 ## Atalhos
 
 | Tecla | Ação |
@@ -59,6 +65,13 @@ transporte, loop e gravação.
 | `Shift` + arrastar no ruler | marcar o trecho do loop |
 
 Clicar num clipe o seleciona; arrastar move, com encaixe no tempo (batida).
+
+Para desenvolvimento, `?demo=1` abre a sessão sintética sem precisar de arquivo:
+
+```bash
+npm run dev:web
+# http://localhost:5173/?demo=1
+```
 
 ## Estrutura
 

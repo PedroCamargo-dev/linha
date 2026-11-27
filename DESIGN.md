@@ -10,7 +10,7 @@ colors:
   chalk-dim: '#8b968b'
   chalk-line: 'rgba(232, 229, 217, 0.14)'
   chalk-line-strong: 'rgba(232, 229, 217, 0.28)'
-  chalk-clay: '#d9694f'
+  chalk-clay: '#dd6f55'
   chalk-ochre: '#d9b44a'
   chalk-moss: '#7fa06a'
   chalk-slate: '#6f96b5'
@@ -124,7 +124,7 @@ A restrained chalk palette: one ground, three grades of white, and five instrume
 that are only ever used as data.
 
 ### Primary
-- **Calibration Clay** (#d9694f): the recording and armed state, the vocal channel, the
+- **Calibration Clay** (#dd6f55): the recording and armed state, the vocal channel, the
   error border. It is the only warm signal in the interface.
 - **Ochre Stick** (#d9b44a): the drums channel and the solo key. Never both at once.
 - **Moss Stick** (#7fa06a): the bass channel; also the healthy status dot and the meter
