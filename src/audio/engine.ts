@@ -107,6 +107,8 @@ export class Engine {
   private inputAnalyser: AnalyserNode | null = null
   private inputSource: MediaStreamAudioSourceNode | null = null
   private monitoring = false
+  /** what the driver claims its capture latency is, in seconds */
+  private driverLatency = 0
   /** measured input latency in seconds, subtracted when a take is placed */
   inputOffset = 0
 
@@ -716,6 +718,8 @@ export class Engine {
     this.inputStream = stream
     this.inputSource = source
     this.inputAnalyser = analyser
+    const settings = stream.getAudioTracks()[0]?.getSettings?.() as { latency?: number } | undefined
+    this.driverLatency = typeof settings?.latency === 'number' ? settings.latency : 0
     if (this.monitoring) source.connect(this.master)
   }
 
@@ -762,6 +766,11 @@ export class Engine {
 
   get hasInputMonitor(): boolean {
     return !!this.inputStream
+  }
+
+  /** Driver-reported capture latency in ms, or 0 when the driver hides it. */
+  inputLatencyEstimate(): number {
+    return Math.round(this.driverLatency * 1000 * 10) / 10
   }
 
   async openInput(deviceId?: string): Promise<MediaStream> {

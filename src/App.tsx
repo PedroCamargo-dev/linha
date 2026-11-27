@@ -516,10 +516,13 @@ export default function App() {
     try {
       const { ms, confident, peak } = await engine.calibrateInput(deviceId || undefined)
       if (!confident) {
+        const hint = engine.inputLatencyEstimate()
         say(
           peak < 0.004
-            ? 'Nada chegou na entrada. Ligue um cabo de retorno (saída → entrada) e meça de novo.'
-            : 'Ouvi a entrada, mas não achei os cliques. Use fone/cabo de retorno, ou deixe a compensação em 0.',
+            ? 'Nada chegou na entrada. Confira o cabo e a interface escolhida.'
+            : hint > 0
+              ? `Não achei os cliques (a entrada ouviu outra coisa). O driver informa ${hint} ms — digite esse valor em lat.`
+              : 'Não achei os cliques. Se a entrada é guitarra, ela não escuta a saída: digite a latência à mão.',
           true,
         )
       } else {
@@ -1252,6 +1255,10 @@ export default function App() {
         inputOffset={inputOffset}
         calibrating={calibrating}
         onCalibrate={() => void calibrate()}
+        onOffset={(ms) => {
+          setInputOffset(ms)
+          localStorage.setItem('linha:inputOffset', String(ms))
+        }}
         onPlay={() => void togglePlay()}
         onStop={stopAll}
         onRecord={() => void toggleRecord()}

@@ -22,6 +22,7 @@ type Props = {
   inputOffset: number
   calibrating: boolean
   onCalibrate: () => void
+  onOffset: (ms: number) => void
   speed: number
   stretching: boolean
   onSpeed: (v: number) => void
@@ -58,6 +59,7 @@ export function Transport({
   inputOffset,
   calibrating,
   onCalibrate,
+  onOffset,
   speed,
   stretching,
   onSpeed,
@@ -223,14 +225,29 @@ export function Transport({
           <span className="l1">
             {sampleRate ? `${(sampleRate / 1000).toFixed(1)} kHz` : '—'} · {latencyMs.toFixed(1)} ms
           </span>
-          <button
-            className="latbtn"
-            onClick={onCalibrate}
-            disabled={calibrating}
-            title="Medir a latência de entrada: toca três cliques e escuta de volta pela entrada"
-          >
-            {calibrating ? 'medindo…' : inputOffset > 0 ? `lat ${inputOffset.toFixed(1)} ms` : 'medir latência'}
-          </button>
+          <span className="latrow">
+            <span className="pl">lat</span>
+            <input
+              className="latnum"
+              type="number"
+              min={0}
+              max={500}
+              step={0.5}
+              value={Number(inputOffset.toFixed(1))}
+              onChange={(e) => onOffset(Math.max(0, Math.min(500, Number(e.target.value) || 0)))}
+              aria-label="Compensação de latência de entrada em milissegundos"
+              title="Compensação aplicada a cada take. Digite o valor da sua interface ou meça com cabo de retorno."
+            />
+            <span className="pl">ms</span>
+            <button
+              className="latbtn"
+              onClick={onCalibrate}
+              disabled={calibrating}
+              title="Medir: toca três cliques e escuta de volta. Precisa de cabo de retorno ou canal loopback."
+            >
+              {calibrating ? '…' : 'medir'}
+            </button>
+          </span>
         </div>
       </div>
     </footer>

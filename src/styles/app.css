@@ -1488,3 +1488,45 @@
 .inmeter i.hot {
   background: var(--c1);
 }
+
+.latrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+}
+.latnum {
+  width: 40px;
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted var(--line-2);
+  color: var(--chalk-2);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  text-align: right;
+  padding: 1px 0;
+  -moz-appearance: textfield;
+}
+.latnum::-webkit-outer-spin-button,
+.latnum::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.latnum:focus {
+  outline: none;
+  border-bottom-color: var(--chalk);
+  color: var(--chalk);
+}
+.latrow .pl {
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+}
+
+/* below this width the patch column already names every channel */
+@media (max-width: 1240px) {
+  .legend {
+    display: none;
+  }
+}
