@@ -19,6 +19,9 @@ type Props = {
   onDevice: (id: string) => void
   sampleRate: number
   latencyMs: number
+  inputOffset: number
+  calibrating: boolean
+  onCalibrate: () => void
   onPlay: () => void
   onStop: () => void
   onRecord: () => void
@@ -46,6 +49,9 @@ export function Transport({
   onDevice,
   sampleRate,
   latencyMs,
+  inputOffset,
+  calibrating,
+  onCalibrate,
   onPlay,
   onStop,
   onRecord,
@@ -171,6 +177,14 @@ export function Transport({
           <span className="l1">
             {sampleRate ? `${(sampleRate / 1000).toFixed(1)} kHz` : '—'} · {latencyMs.toFixed(1)} ms
           </span>
+          <button
+            className="latbtn"
+            onClick={onCalibrate}
+            disabled={calibrating}
+            title="Medir a latência de entrada: toca três cliques e escuta de volta pela entrada"
+          >
+            {calibrating ? 'medindo…' : inputOffset > 0 ? `lat ${inputOffset.toFixed(1)} ms` : 'medir latência'}
+          </button>
         </div>
       </div>
     </footer>

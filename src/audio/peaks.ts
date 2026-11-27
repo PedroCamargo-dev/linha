@@ -6,6 +6,8 @@ export type Peaks = {
   buckets: number
   /** buffer length in seconds, so a trimmed clip can map its own range */
   duration: number
+  /** absolute peak of the whole buffer, 0..1 */
+  peak: number
 }
 
 const store = new Map<string, Peaks>()
@@ -50,5 +52,10 @@ export function computePeaks(buffer: AudioBuffer, buckets = 2400): Peaks {
     rms[b] = n ? Math.sqrt(sum / n) : 0
   }
 
-  return { minmax, rms, buckets, duration: buffer.duration }
+  let peak = 0
+  for (let b = 0; b < buckets; b++) {
+    peak = Math.max(peak, Math.abs(minmax[b * 2]), Math.abs(minmax[b * 2 + 1]))
+  }
+
+  return { minmax, rms, buckets, duration: buffer.duration, peak }
 }

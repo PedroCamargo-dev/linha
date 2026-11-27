@@ -1303,3 +1303,22 @@
   inset: 0;
   z-index: 44;
 }
+
+.latbtn {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+  color: var(--chalk-3);
+  border-bottom: 1px dotted var(--line-2);
+  padding: 1px 0;
+  text-align: left;
+  align-self: flex-start;
+}
+.latbtn:hover {
+  color: var(--chalk);
+  border-bottom-color: var(--chalk-3);
+}
+.latbtn[disabled] {
+  opacity: 0.6;
+  cursor: wait;
+}

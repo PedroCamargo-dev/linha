@@ -42,14 +42,19 @@ export function Waveform({ bufferId, hex, width, height, offset, duration }: Pro
     const mid = h / 2
     const half = h / 2 - 1
 
+    // The drawing is normalised to the clip's own peak so a quiet stem still
+    // shows its shape; the header carries the real peak in dB, so the eye reads
+    // the form and the number tells the truth about level.
+    const scale = Math.min(24, 1 / Math.max(peaks.peak, 0.004))
+
     g.fillStyle = hex
     g.globalAlpha = 0.42
     for (let x = 0; x < w; x++) {
       const i = b0 + Math.floor((x / w) * span)
       const lo = peaks.minmax[i * 2] || 0
       const hi = peaks.minmax[i * 2 + 1] || 0
-      const top = mid - hi * half
-      const bottom = mid - lo * half
+      const top = mid - hi * half * scale
+      const bottom = mid - lo * half * scale
       g.fillRect(x, top, 1, Math.max(1, bottom - top))
     }
 
@@ -57,7 +62,7 @@ export function Waveform({ bufferId, hex, width, height, offset, duration }: Pro
     for (let x = 0; x < w; x++) {
       const i = b0 + Math.floor((x / w) * span)
       const r = peaks.rms[i] || 0
-      const amp = Math.min(1, r * 2.4) * half
+      const amp = Math.min(1, r * 2.4 * scale) * half
       g.fillRect(x, mid - amp, 1, Math.max(1, amp * 2))
     }
 

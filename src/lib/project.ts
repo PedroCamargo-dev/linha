@@ -20,6 +20,9 @@ const STEM_SLOT: Record<string, number> = {
   baixo: 2,
   other: 3,
   outros: 3,
+  piano: 4,
+  guitar: 5,
+  guitarra: 5,
 }
 
 export function slotForStem(name: string): number {

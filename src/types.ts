@@ -63,9 +63,12 @@ declare global {
       demucs: {
         check: () => Promise<{ available: boolean; python?: string; version?: string; torch?: string }>
         separate: (opts: { filePath: string; model?: string }) => Promise<
-          { ok: true; stems: Array<{ stem: string; name: string; path: string; data: Uint8Array }> } | { ok: false; error: string }
+          | { ok: true; cached: boolean; stems: Array<{ stem: string; name: string; path: string; data: Uint8Array }> }
+          | { ok: false; error: string }
         >
         cancel: () => Promise<boolean>
+        cacheSize: () => Promise<number>
+        clearCache: () => Promise<{ ok: boolean }>
         onProgress: (cb: (p: { phase: string; percent: number }) => void) => () => void
       }
     }

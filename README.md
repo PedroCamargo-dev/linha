@@ -1,8 +1,8 @@
 # Linha
 
-DAW livre para tocar por cima. Uma música entra, o Demucs separa em vocal, bateria, baixo
-e outros, e as quatro linhas caem na timeline prontas para tocar, mutar, repetir e gravar
-contra elas.
+DAW livre para tocar por cima. Uma música entra, o Demucs separa em vocal, bateria, baixo,
+outros, piano e guitarra (`htdemucs_6s`), e as seis linhas caem na timeline prontas para
+tocar, mutar, repetir e gravar contra elas.
 
 - **Grátis e offline.** Nenhum servidor, nenhuma conta, nenhuma telemetria.
 - **Windows e Linux.** Electron + React, interface em Canvas.
@@ -32,14 +32,15 @@ npm run dist:win   # nsis + portable
 
 ## Separar stems
 
-O app procura o Demucs no Python do sistema:
+O app procura o Demucs no Python do sistema (aceita `LINHA_PYTHON` para apontar um
+interpretador específico):
 
 ```bash
 pip install demucs
 ```
 
-Sem Demucs instalado o Linha continua útil: **Importar stems prontos** traz os quatro
-arquivos que você já separou, e **Sessão de exemplo** gera um take sintético para testar
+Sem Demucs instalado o Linha continua útil: **Importar stems prontos** traz os arquivos
+que você já separou, e **Sessão de exemplo** gera um take sintético para testar
 transporte, loop e gravação.
 
 ## Interface de áudio

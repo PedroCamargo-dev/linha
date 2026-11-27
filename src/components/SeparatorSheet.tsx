@@ -28,11 +28,14 @@ type Props = {
   onCancel: () => void
   onAddStems: () => void
   onImportStems: () => void
+  cacheMb: number
+  onClearCache: () => void
 }
 
 const MODELS = [
-  { id: 'htdemucs', label: 'htdemucs — 4 stems (padrão)' },
-  { id: 'htdemucs_ft', label: 'htdemucs_ft — mais lento, melhor' },
+  { id: 'htdemucs_6s', label: 'htdemucs_6s — 6 stems (padrão)' },
+  { id: 'htdemucs', label: 'htdemucs — 4 stems, mais rápido' },
+  { id: 'htdemucs_ft', label: 'htdemucs_ft — 4 stems, mais lento e melhor' },
   { id: 'mdx_extra', label: 'mdx_extra — alternativa' },
 ]
 
@@ -58,7 +61,7 @@ export function SeparatorSheet(p: Props) {
               <b>{p.source.duration ? fmtShort(p.source.duration) : 'pronto'}</b>
             </div>
           ) : (
-            <p>Escolha uma música no computador. O Demucs roda local, nada sai da máquina.</p>
+            <p>Escolha uma música no computador. O Demucs roda local e devolve vocal, bateria, baixo, outros, piano e guitarra — nada sai da máquina.</p>
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <button className="btn" onClick={p.onPickSource}>
@@ -100,7 +103,7 @@ export function SeparatorSheet(p: Props) {
                 pip install demucs
               </code>
               <p style={{ marginTop: 10 }}>
-                Sem isso, você ainda pode importar os quatro arquivos que já tenha separado.
+                Sem isso, você ainda pode importar os arquivos que já tenha separado.
               </p>
               <button className="btn ghost" style={{ marginTop: 10 }} onClick={p.onCheck}>
                 Verificar de novo
@@ -150,6 +153,19 @@ export function SeparatorSheet(p: Props) {
           </section>
         )}
 
+        {p.cacheMb > 0.1 && (
+          <section>
+            <h4>4 · cache</h4>
+            <p>
+              {p.cacheMb.toFixed(1)} MB de stems já separados. O mesmo arquivo com o mesmo modelo
+              nunca passa pelo Python duas vezes.
+            </p>
+            <button className="btn ghost" style={{ marginTop: 10 }} onClick={p.onClearCache}>
+              Limpar cache
+            </button>
+          </section>
+        )}
+
         {!p.stems && (
           <button
             className="btn primary"
@@ -158,7 +174,7 @@ export function SeparatorSheet(p: Props) {
             onClick={p.onSeparate}
             title={!status.available ? 'Instale o Demucs para separar aqui' : !p.source ? 'Escolha um arquivo' : ''}
           >
-            {p.running ? 'separando…' : 'Separar em 4 canais'}
+            {p.running ? 'separando…' : 'Separar agora'}
           </button>
         )}
       </div>

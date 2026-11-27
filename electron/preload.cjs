@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('linha', {
     check: () => ipcRenderer.invoke('demucs:check'),
     separate: (opts) => ipcRenderer.invoke('demucs:separate', opts),
     cancel: () => ipcRenderer.invoke('demucs:cancel'),
+    cacheSize: () => ipcRenderer.invoke('demucs:cacheSize'),
+    clearCache: () => ipcRenderer.invoke('demucs:clearCache'),
     onProgress: (cb) => {
       const fn = (_e, payload) => cb(payload)
       ipcRenderer.on('demucs:progress', fn)

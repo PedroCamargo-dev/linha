@@ -15,6 +15,61 @@ type TrackNodes = {
   analyser: AnalyserNode
 }
 
+export type Capture = {
+  /** resolves with the raw take and the context time its first sample came from */
+  stop: () => Promise<{ buffer: AudioBuffer; startCtxTime: number }>
+  cancel: () => void
+}
+
+/**
+ * Raw PCM capture through an AudioWorklet. MediaRecorder would encode to
+ * webm/opus and add an unbounded pipeline delay, which is fatal when the take
+ * has to sit exactly on the beat.
+ */
+const CAPTURE_PROCESSOR = `
+class LinhaCapture extends AudioWorkletProcessor {
+  constructor() {
+    super()
+    this.on = false
+    this.batch = null
+    this.fill = 0
+    this.port.onmessage = (e) => {
+      if (e.data === 'start') {
+        this.on = true
+        this.batch = new Float32Array(8192)
+        this.fill = 0
+        this.port.postMessage({ t: 'start', frame: currentFrame })
+      } else if (e.data === 'stop') {
+        this.flush()
+        this.on = false
+        this.port.postMessage({ t: 'done' })
+      }
+    }
+  }
+  flush() {
+    if (this.batch && this.fill > 0) {
+      this.port.postMessage({ t: 'chunk', data: this.batch.slice(0, this.fill) })
+      this.fill = 0
+    }
+  }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0]
+    if (!this.on || !ch) return true
+    let i = 0
+    while (i < ch.length) {
+      const room = this.batch.length - this.fill
+      const take = Math.min(room, ch.length - i)
+      this.batch.set(ch.subarray(i, i + take), this.fill)
+      this.fill += take
+      i += take
+      if (this.fill === this.batch.length) this.flush()
+    }
+    return true
+  }
+}
+registerProcessor('linha-capture', LinhaCapture)
+`
+
 const FADE = 0.012
 
 export class Engine {
@@ -42,6 +97,9 @@ export class Engine {
   private metroNext = 0
   private clickBuffer: AudioBuffer | null = null
   private accentBuffer: AudioBuffer | null = null
+  private captureModule: Promise<void> | null = null
+  /** measured input latency in seconds, subtracted when a take is placed */
+  inputOffset = 0
 
   constructor() {
     const Ctor = window.AudioContext || (window as any).webkitAudioContext
@@ -373,6 +431,206 @@ export class Engine {
   }
 
   /* -------------------------------------------------------- recording */
+
+  private loadCaptureModule(): Promise<void> {
+    if (!this.captureModule) {
+      const url = URL.createObjectURL(new Blob([CAPTURE_PROCESSOR], { type: 'application/javascript' }))
+      this.captureModule = this.ctx.audioWorklet.addModule(url).catch((err) => {
+        this.captureModule = null
+        throw err
+      })
+    }
+    return this.captureModule
+  }
+
+  /** Timeline position that corresponds to a given AudioContext timestamp. */
+  positionAt(ctxTime: number): number {
+    if (!this.playing) return this.anchorPos
+    const raw = this.startPos + (ctxTime - this.startCtxTime)
+    const { loop } = this.state
+    if (loop.enabled && loop.end > loop.start && raw > loop.start) {
+      const len = loop.end - loop.start
+      if (raw >= loop.end) return loop.start + ((raw - loop.start) % len)
+    }
+    return Math.max(0, raw)
+  }
+
+  async startCapture(deviceId?: string): Promise<Capture> {
+    await this.resume()
+    await this.loadCaptureModule()
+    const stream = await this.openInput(deviceId)
+    const source = this.ctx.createMediaStreamSource(stream)
+    const node = new AudioWorkletNode(this.ctx, 'linha-capture')
+    const sink = this.ctx.createGain()
+    sink.gain.value = 0
+    source.connect(node)
+    node.connect(sink)
+    sink.connect(this.ctx.destination)
+
+    const chunks: Float32Array[] = []
+    let startFrame = 0
+    let finished = false
+    let resolveDone: (() => void) | null = null
+    const done = new Promise<void>((res) => {
+      resolveDone = res
+    })
+
+    node.port.onmessage = (e) => {
+      const m = e.data
+      if (m.t === 'start') startFrame = m.frame
+      else if (m.t === 'chunk') chunks.push(m.data)
+      else if (m.t === 'done') {
+        finished = true
+        resolveDone?.()
+      }
+    }
+
+    const teardown = () => {
+      try {
+        node.port.postMessage('stop')
+      } catch {
+        /* already gone */
+      }
+      window.setTimeout(() => {
+        stream.getTracks().forEach((t) => t.stop())
+        try {
+          source.disconnect()
+          node.disconnect()
+          sink.disconnect()
+        } catch {
+          /* already gone */
+        }
+      }, 120)
+    }
+
+    node.port.postMessage('start')
+
+    return {
+      stop: async () => {
+        if (!finished) {
+          teardown()
+          await done
+        } else {
+          teardown()
+        }
+        const total = chunks.reduce((n, c) => n + c.length, 0)
+        const buffer = this.ctx.createBuffer(1, Math.max(1, total), this.ctx.sampleRate)
+        const dst = buffer.getChannelData(0)
+        let offset = 0
+        for (const c of chunks) {
+          dst.set(c, offset)
+          offset += c.length
+        }
+        return { buffer, startCtxTime: startFrame / this.ctx.sampleRate }
+      },
+      cancel: teardown,
+    }
+  }
+
+  /**
+   * Loopback measurement: play three clicks, record them back through the
+   * input, and report the delay between the scheduled click and the sample
+   * that carries it. That number is the round trip (output + air + input),
+   * which is what has to be subtracted from a take.
+   */
+  async calibrateInput(deviceId?: string): Promise<{ ms: number; peak: number; confident: boolean }> {
+    await this.resume()
+    const capture = await this.startCapture(deviceId)
+    await new Promise((r) => window.setTimeout(r, 140))
+    const clickAt = this.ctx.currentTime + 0.02
+    for (let i = 0; i < 3; i++) this.playCalibrationClick(clickAt + i * 0.1, 0.95)
+    await new Promise((r) => window.setTimeout(r, 520))
+    const { buffer, startCtxTime } = await capture.stop()
+
+    const data = buffer.getChannelData(0)
+    const sr = this.ctx.sampleRate
+    const win = Math.max(1, Math.round(sr * 0.005))
+    const windows = Math.floor(data.length / win)
+    if (windows < 8) return { ms: 0, peak: 0, confident: false }
+
+    // Energy envelope, then a transient that stands out from the median floor.
+    // A steady tone or room noise has no such onset, so it cannot be mistaken
+    // for the click.
+    const rms = new Float32Array(windows)
+    let peak = 0
+    for (let w = 0; w < windows; w++) {
+      let sum = 0
+      for (let i = 0; i < win; i++) {
+        const v = data[w * win + i]
+        sum += v * v
+        peak = Math.max(peak, Math.abs(v))
+      }
+      rms[w] = Math.sqrt(sum / win)
+    }
+    const sorted = Array.from(rms).sort((a, b) => a - b)
+    const median = sorted[Math.floor(sorted.length / 2)] || 0
+    const loudest = sorted[sorted.length - 1] || 0
+
+    let onset = -1
+    for (let w = 0; w < windows; w++) {
+      if (rms[w] > Math.max(median * 8, loudest * 0.35) && rms[w] > 0.004) {
+        onset = w
+        break
+      }
+    }
+    if (onset < 0) return { ms: 0, peak, confident: false }
+
+    // walk back to the first sample of the transient, inside the click window
+    let first = onset * win
+    for (let i = onset * win; i < Math.min(data.length, (onset + 1) * win * 2); i++) {
+      if (Math.abs(data[i]) > peak * 0.25) {
+        first = i
+        break
+      }
+    }
+
+    // The onset has to actually look like the click, not just any transient:
+    // correlate with the reference click around the detected sample.
+    const ref = this.accentBuffer
+    let best = -1
+    let bestAt = first
+    if (ref) {
+      const refData = ref.getChannelData(0)
+      const span = Math.min(refData.length, Math.round(sr * 0.03))
+      let dr = 0
+      for (let i = 0; i < span; i++) dr += refData[i] * refData[i]
+      const search = Math.round(sr * 0.004)
+      for (let d = -search; d <= search; d += 2) {
+        const at = first + d
+        if (at < 0 || at + span > data.length) continue
+        let num = 0
+        let dx = 0
+        for (let i = 0; i < span; i++) {
+          const v = data[at + i]
+          num += v * refData[i]
+          dx += v * v
+        }
+        const corr = num / Math.sqrt(dx * dr + 1e-12)
+        if (corr > best) {
+          best = corr
+          bestAt = at
+        }
+      }
+    }
+
+    const heardAt = startCtxTime + bestAt / sr
+    const ms = (heardAt - clickAt) * 1000
+    const plausivel = ms > 0 && ms < 260
+    return {
+      ms: Math.max(0, Math.round(ms * 10) / 10),
+      peak,
+      confident: best >= 0.35 && plausivel,
+    }
+  }
+
+  private playCalibrationClick(at: number, gain = 0.9) {
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.accentBuffer
+    const g = this.ctx.createGain()
+    g.gain.value = gain
+    src.connect(g).connect(this.master)
+    src.start(Math.max(at, this.ctx.currentTime + 0.01))
+  }
 
   async openInput(deviceId?: string): Promise<MediaStream> {
     return navigator.mediaDevices.getUserMedia({

@@ -25,9 +25,9 @@ with a server.
 
 ## Product Purpose
 
-A free DAW built around one move: a song goes in, Demucs splits it into vocals, drums, bass
-and other, and those four lines land on the timeline ready to be played, muted, looped and
-recorded against. Success is a musician opening a song and being inside the arrangement in
+A free DAW built around one move: a song goes in, Demucs (htdemucs_6s) splits it into
+vocals, drums, bass, other, piano and guitar, and those six lines land on the timeline
+ready to be played, muted, looped and recorded against. Success is a musician opening a song and being inside the arrangement in
 under a minute, with no export-then-import round trip.
 
 ## Positioning
@@ -49,7 +49,8 @@ seconds, so waiting has to be legible.
 - Unlimited audio tracks; each track holds any number of clips.
 - Import audio by file picker or drag and drop.
 - Stem separation against a `Separator` implementation: `ImportAdapter` (works today, the
-  user supplies already-separated files) and `DemucsAdapter` (documented bridge, optional).
+  user supplies already-separated files) and `DemucsAdapter` (local `python -m demucs`,
+  default model `htdemucs_6s`).
 - Record from the default input device into an armed track.
 - Per track: gain, pan, mute, solo, arm, colour, rename, delete.
 - Transport: play, stop, seek, loop region, metronome, master level meter.

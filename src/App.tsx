@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Engine } from './audio/engine'
+import { Engine, type Capture } from './audio/engine'
 import { computePeaks, putPeaks } from './audio/peaks'
 import { buildDemo } from './audio/demo'
 import { Timeline } from './components/Timeline'
 import { Transport } from './components/Transport'
 import { SeparatorSheet, type DemucsStatus, type StemResult } from './components/SeparatorSheet'
 import { emptyProject, newClip, newTrack, projectDuration, slotForStem, uid, trackHex } from './lib/project'
-import { barsBeats, clamp, fmtTime } from './lib/format'
+import { barsBeats, clamp, fmtShort, fmtTime } from './lib/format'
 import type { Project, Track } from './types'
 
 const STEM_LABEL: Record<string, string> = {
@@ -14,6 +14,8 @@ const STEM_LABEL: Record<string, string> = {
   drums: 'Bateria',
   bass: 'Baixo',
   other: 'Outros',
+  piano: 'Piano',
+  guitar: 'Guitarra',
 }
 
 function prettyName(base: string): string {
@@ -36,6 +38,8 @@ export default function App() {
   const [toast, setToast] = useState<{ msg: string; bad?: boolean } | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [inputOffset, setInputOffset] = useState(() => Number(localStorage.getItem('linha:inputOffset') || 0))
+  const [calibrating, setCalibrating] = useState(false)
   const [device, setDevice] = useState('entrada padrão')
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [deviceId, setDeviceId] = useState('')
@@ -43,12 +47,13 @@ export default function App() {
 
   const [demucs, setDemucs] = useState<DemucsStatus>({ checked: false, available: false })
   const [source, setSource] = useState<{ name: string; path?: string } | null>(null)
-  const [model, setModel] = useState('htdemucs')
+  const [model, setModel] = useState('htdemucs_6s')
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<{ phase: string; percent: number } | null>(null)
   const [sepError, setSepError] = useState<string | null>(null)
   const [stems, setStems] = useState<StemResult[] | null>(null)
   const [pending, setPending] = useState<Array<{ stem: string; name: string; data: Uint8Array }> | null>(null)
+  const [cacheMb, setCacheMb] = useState(0)
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const playheadRef = useRef<HTMLDivElement | null>(null)
@@ -56,7 +61,11 @@ export default function App() {
   const posRef = useRef<HTMLSpanElement | null>(null)
   const barRef = useRef<HTMLSpanElement | null>(null)
   const fileRef = useRef<HTMLInputElement | null>(null)
-  const recJob = useRef<{ rec: MediaRecorder; chunks: Blob[]; start: number; trackId: string } | null>(null)
+  const recJob = useRef<{ capture: Capture; trackId: string } | null>(null)
+
+  useEffect(() => {
+    engine.inputOffset = (Number.isFinite(inputOffset) ? inputOffset : 0) / 1000
+  }, [engine, inputOffset])
 
   const duration = useMemo(() => projectDuration(project.tracks), [project.tracks])
   const anySolo = project.tracks.some((t) => t.solo)
@@ -170,11 +179,7 @@ export default function App() {
         }
       }
       if (created.length) {
-        setProject((p) => ({
-          ...p,
-          tracks: [...p.tracks, ...created],
-          name: p.tracks.length === 0 ? created[0].name : p.name,
-        }))
+        setProject((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
       }
     },
     [engine, say],
@@ -237,6 +242,17 @@ export default function App() {
     say('Sessão de exemplo gerada aqui no computador. Áudio sintético, nada baixado.')
   }, [engine, say])
 
+  // dev-only probe, so the recording and seek maths can be measured from outside
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      ;(window as unknown as Record<string, unknown>).__linha = {
+        engine,
+        position: () => engine.getPosition(),
+        inputOffset: () => engine.inputOffset,
+      }
+    }
+  }, [engine])
+
   // dev affordance: ?demo=1 opens the synthetic session, so screenshots and
   // regression comparisons do not need a real file.
   useEffect(() => {
@@ -263,6 +279,7 @@ export default function App() {
       }),
     )
     const off = window.linha.demucs.onProgress((p) => setProgress(p))
+    void window.linha.demucs.cacheSize().then((b) => setCacheMb(b / 1048576))
     return off
   }, [])
 
@@ -287,7 +304,12 @@ export default function App() {
     if (res.ok) {
       setPending(res.stems)
       setStems(res.stems.map((s) => ({ stem: s.stem, name: s.name })))
-      say('Stems prontos. Adicione à sessão quando quiser.')
+      say(
+        res.cached
+          ? 'Mesmo arquivo, mesmo modelo: vim do cache, nada foi reprocessado.'
+          : 'Stems prontos. Adicione à sessão quando quiser.',
+      )
+      void window.linha.demucs.cacheSize().then((b) => setCacheMb(b / 1048576))
     } else {
       setSepError(res.error)
     }
@@ -299,7 +321,7 @@ export default function App() {
     setPending(null)
     setStems(null)
     setSheetOpen(false)
-    say('Quatro canais entraram na sessão.')
+    say('Canais separados entraram na sessão.')
   }, [ingest, pending, say])
 
   const importStems = useCallback(async () => {
@@ -309,69 +331,92 @@ export default function App() {
 
   /* ------------------------------------------------------------- recording */
 
-  const stopRecording = useCallback(() => {
-    const job = recJob.current
-    if (!job) return
-    job.rec.stop()
-  }, [])
+  const calibrate = useCallback(async () => {
+    setCalibrating(true)
+    try {
+      const { ms, confident, peak } = await engine.calibrateInput(deviceId || undefined)
+      if (!confident) {
+        say(
+          peak < 0.004
+            ? 'Nada chegou na entrada. Ligue um cabo de retorno (saída → entrada) e meça de novo.'
+            : 'Ouvi a entrada, mas não achei os cliques. Use fone/cabo de retorno, ou deixe a compensação em 0.',
+          true,
+        )
+      } else {
+        setInputOffset(ms)
+        localStorage.setItem('linha:inputOffset', String(ms))
+        say(`Latência de entrada: ${ms} ms. Os takes passam a entrar com essa compensação.`)
+      }
+    } catch (err) {
+      say(`Não consegui medir: ${(err as Error).message}`, true)
+    } finally {
+      setCalibrating(false)
+    }
+  }, [deviceId, engine, say])
 
   const toggleRecord = useCallback(async () => {
+    // ---- stop: the raw PCM take becomes a clip, compensated by the measured latency
     if (recJob.current) {
-      stopRecording()
+      const job = recJob.current
+      recJob.current = null
+      setRecordingTrack(null)
+      try {
+        const { buffer, startCtxTime } = await job.capture.stop()
+        const bufferId = uid('buf')
+        engine.putBuffer(bufferId, buffer)
+        putPeaks(bufferId, computePeaks(buffer))
+
+        const landing = engine.positionAt(startCtxTime) - engine.inputOffset
+        let start = landing
+        let clipOffset = 0
+        let dur = buffer.duration
+        if (start < 0) {
+          clipOffset = -start
+          dur += start
+          start = 0
+        }
+        if (dur <= 0.05) {
+          say('O take saiu vazio — confira se a entrada escolhida tem sinal.', true)
+          return
+        }
+
+        setProject((p) => ({
+          ...p,
+          tracks: p.tracks.map((t) => {
+            if (t.id !== job.trackId) return t
+            const take = t.clips.length + 1
+            const clip = newClip(bufferId, t.name, start, dur, take)
+            clip.offset = clipOffset
+            return { ...t, clips: [...t.clips, clip] }
+          }),
+        }))
+        say(`Take gravado · ${fmtShort(dur)} · compensação ${inputOffset.toFixed(1)} ms`)
+      } catch (err) {
+        say(`Falha ao fechar o take: ${(err as Error).message}`, true)
+      }
       return
     }
+
+    // ---- start
     const armed = project.tracks.find((t) => t.armed)
     if (!armed) {
-      say('Arme um canal primeiro — clique no ● roxo do canal.', true)
-      setSheetOpen(false)
+      say('Arme um canal primeiro — clique no ● do canal.', true)
       return
     }
     try {
-      const stream = await engine.openInput(deviceId || undefined)
+      const capture = await engine.startCapture(deviceId || undefined)
       void refreshInputs()
-      const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : ''
-      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
-      const chunks: Blob[] = []
-      rec.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunks.push(ev.data)
-      }
       await engine.resume()
       if (!engine.playing) {
         await engine.play(engine.getPosition())
         setPlaying(true)
       }
-      const start = engine.getPosition()
-      rec.start(200)
-      recJob.current = { rec, chunks, start, trackId: armed.id }
+      recJob.current = { capture, trackId: armed.id }
       setRecordingTrack(armed.id)
-      rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop())
-        const job = recJob.current
-        recJob.current = null
-        setRecordingTrack(null)
-        if (!job) return
-        try {
-          const buffer = await engine.decodeRecording(new Blob(job.chunks, { type: rec.mimeType }))
-          const bufferId = uid('buf')
-          engine.putBuffer(bufferId, buffer)
-          putPeaks(bufferId, computePeaks(buffer))
-          setProject((p) => {
-            const tracks = p.tracks.map((t) => {
-              if (t.id !== job.trackId) return t
-              const take = t.clips.length + 1
-              return { ...t, clips: [...t.clips, newClip(bufferId, t.name, job.start, buffer.duration, take)] }
-            })
-            return { ...p, tracks }
-          })
-          say('Take gravado no canal armado.')
-        } catch {
-          say('A gravação saiu, mas o Chromium não conseguiu decodificar o áudio.', true)
-        }
-      }
     } catch (err) {
       say(`Sem entrada de áudio: ${(err as Error).message}`, true)
     }
-  }, [deviceId, engine, project.tracks, refreshInputs, say, stopRecording])
+  }, [deviceId, engine, inputOffset, project.tracks, refreshInputs, say])
 
   /* --------------------------------------------------------------- editing */
 
@@ -581,10 +626,11 @@ export default function App() {
           empty={
             project.tracks.length === 0 ? (
               <div className="empty">
-                <h2>Uma música entra. Quatro linhas saem. Você toca por cima.</h2>
+                <h2>Uma música entra. Seis linhas saem. Você toca por cima.</h2>
                 <p>
-                  Abra um arquivo e o Demucs separa em vocal, bateria, baixo e outros. Ou traga os
-                  stems que você já tem — o transporte, o loop e a gravação são os mesmos.
+                  Abra um arquivo e o Demucs separa em vocal, bateria, baixo, outros, piano e
+                  guitarra. Ou traga os stems que você já tem — o transporte, o loop e a gravação são
+                  os mesmos.
                 </p>
                 <div className="paths">
                   <button className="btn primary" onClick={openFiles}>
@@ -634,6 +680,9 @@ export default function App() {
         onDevice={setDeviceId}
         sampleRate={sampleRate}
         latencyMs={(engine.ctx.baseLatency || 0) * 1000}
+        inputOffset={inputOffset}
+        calibrating={calibrating}
+        onCalibrate={() => void calibrate()}
         onPlay={() => void togglePlay()}
         onStop={stopAll}
         onRecord={() => void toggleRecord()}
@@ -673,6 +722,13 @@ export default function App() {
         }}
         onAddStems={addStems}
         onImportStems={importStems}
+        cacheMb={cacheMb}
+        onClearCache={() => {
+          void window.linha?.demucs.clearCache().then(() => {
+            setCacheMb(0)
+            say('Cache de separação limpo.')
+          })
+        }}
       />
 
       <input

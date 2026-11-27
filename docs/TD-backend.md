@@ -80,10 +80,12 @@ Hoje uma separação por vez e sem persistência. Falta:
 
 **Onde plugar:** `electron/jobs.cjs` novo, mantendo os nomes de canal IPC atuais.
 
-### F2 — Cache por hash
+### F2 — Cache por hash — **implementado**
 
 Separar o mesmo arquivo duas vezes é o erro mais comum de UX. Chave do cache:
-`sha256(arquivo) + modelo`. Saída em `userData/cache/<hash>/<modelo>/`.
+`sha256(arquivo) + modelo`. Saída em `userData/cache/<hash>/<modelo>/`. Um acerto no
+cache nunca chama o Python: medido em 2,3 s contra 15,8 s de uma separação real de 18 s
+de áudio em CPU.
 
 ```
 userData/
@@ -97,12 +99,15 @@ userData/
 
 `demucs:separate` devolve `{ cached: true }` e pula o spawn quando a pasta existe.
 
-### F3 — Modelos e stems extras
+### F3 — Modelos e stems extras — **6s é o padrão**
 
-- `htdemucs_6s` → 6 stems (adiciona `piano` e `guitar`). A UI já aceita N canais; o mapa
-  de cores em `src/lib/project.ts` (`slotForStem`) precisa das duas entradas novas.
-- `htdemucs_ft` já está no seletor; só é mais lento.
+- `htdemucs_6s` é o modelo padrão: 6 stems (`piano` e `guitar` além dos quatro). O mapa
+  de cores em `src/lib/project.ts` (`slotForStem`) já tem as duas entradas.
+- `htdemucs` (4 stems) e `htdemucs_ft` continuam no seletor para quando a velocidade
+  importa mais que o piano.
 - `--shifts`, `--overlap` e `--float32` devem virar opções avançadas na folha.
+- O `htdemucs_6s` alucina piano/guitarra em material que não tem nenhum dos dois; a UI
+  deve sugerir mutar essas linhas quando o RMS delas ficar abaixo de −40 dBFS.
 
 ### F4 — GPU
 

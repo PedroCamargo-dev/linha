@@ -1,10 +1,17 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
+const fsSync = require('node:fs')
+const crypto = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 
 const isDev = process.env.LINHA_DEV === '1'
 let win = null
+
+// Opt-in CDP for development/testing only; a shipped build never opens a port.
+if (isDev && process.env.LINHA_DEBUG_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.LINHA_DEBUG_PORT)
+}
 let demucsJob = null
 
 function createWindow() {
@@ -109,8 +116,13 @@ ipcMain.handle('project:open', async () => {
 /* -------------------------------------------------------------- demucs */
 
 function pythonCandidates() {
-  if (process.platform === 'win32') return ['python', 'py', 'python3']
-  return ['python3', 'python']
+  if (process.env.LINHA_PYTHON) return [process.env.LINHA_PYTHON]
+  if (process.platform === 'win32') {
+    return ['python', 'py', 'python3', 'python3.13', 'python3.12']
+  }
+  // Fedora/Debian often ship a newer `python3` than the one that has torch
+  // wheels, so walk the common interpreters before giving up.
+  return ['python3', 'python', 'python3.13', 'python3.12', 'python3.11', 'python3.10']
 }
 
 function probe(cmd) {
@@ -123,6 +135,73 @@ function probe(cmd) {
       })
   })
 }
+
+/* --------------------------------------------------------- stem cache
+ *
+ * Separating the same song twice is the most expensive mistake a user can
+ * make, so the output is keyed by the file's content hash plus the model.
+ * A cache hit never touches Python.
+ */
+
+function cacheRoot() {
+  return path.join(app.getPath('userData'), 'cache')
+}
+
+function hashFile(filePath) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256')
+    const stream = fsSync.createReadStream(filePath)
+    stream.on('data', (chunk) => h.update(chunk))
+    stream.on('end', () => resolve(h.digest('hex')))
+    stream.on('error', reject)
+  })
+}
+
+async function readStemDir(dir) {
+  let files
+  try {
+    files = await fs.readdir(dir)
+  } catch {
+    return []
+  }
+  const stems = []
+  for (const f of files) {
+    if (!/\.(wav|flac|mp3)$/i.test(f)) continue
+    const p = path.join(dir, f)
+    const buf = await fs.readFile(p)
+    stems.push({ stem: path.basename(f, path.extname(f)), name: f, path: p, data: new Uint8Array(buf) })
+  }
+  return stems.sort((a, b) => a.stem.localeCompare(b.stem))
+}
+
+async function dirSize(dir) {
+  let total = 0
+  let entries = []
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+  for (const e of entries) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) total += await dirSize(p)
+    else {
+      try {
+        total += (await fs.stat(p)).size
+      } catch {
+        /* raced */
+      }
+    }
+  }
+  return total
+}
+
+ipcMain.handle('demucs:cacheSize', async () => dirSize(cacheRoot()))
+
+ipcMain.handle('demucs:clearCache', async () => {
+  await fs.rm(cacheRoot(), { recursive: true, force: true })
+  return { ok: true }
+})
 
 ipcMain.handle('demucs:check', async () => {
   for (const cmd of pythonCandidates()) {
@@ -156,6 +235,20 @@ ipcMain.handle('demucs:separate', async (_e, { filePath, model = 'htdemucs' }) =
       error:
         'Demucs não encontrado. Instale com "pip install demucs" e tente de novo — ou importe os stems separados.',
     }
+  }
+
+  // cache key: content hash + model. Anything that changes the output belongs here.
+  let cacheDir = null
+  try {
+    const hash = await hashFile(filePath)
+    cacheDir = path.join(cacheRoot(), hash, model)
+    const hit = await readStemDir(cacheDir)
+    if (hit.length >= 2) {
+      if (win && !win.isDestroyed()) win.webContents.send('demucs:progress', { phase: 'cached', percent: 100 })
+      return { ok: true, cached: true, stems: hit }
+    }
+  } catch {
+    cacheDir = null
   }
 
   const outDir = await fs.mkdtemp(path.join(app.getPath('temp'), 'linha-'))
@@ -204,21 +297,23 @@ ipcMain.handle('demucs:separate', async (_e, { filePath, model = 'htdemucs' }) =
         send({ phase: 'loading', percent: 100 })
         const base = path.basename(filePath, path.extname(filePath))
         const dir = path.join(outDir, model, base)
-        const files = await fs.readdir(dir)
-        const stems = []
-        for (const f of files) {
-          if (!/\.(wav|flac|mp3)$/i.test(f)) continue
-          const p = path.join(dir, f)
-          const buf = await fs.readFile(p)
-          stems.push({
-            stem: path.basename(f, path.extname(f)),
-            name: f,
-            path: p,
-            data: new Uint8Array(buf),
-          })
+
+        if (cacheDir) {
+          try {
+            await fs.mkdir(cacheDir, { recursive: true })
+            for (const f of await fs.readdir(dir)) {
+              if (!/\.(wav|flac|mp3)$/i.test(f)) continue
+              await fs.copyFile(path.join(dir, f), path.join(cacheDir, f))
+            }
+          } catch {
+            /* a failed cache write must not fail the separation */
+          }
         }
+
+        const stems = cacheDir ? await readStemDir(cacheDir) : await readStemDir(dir)
         if (!stems.length) return resolve({ ok: false, error: 'Demucs não produziu arquivos.' })
-        resolve({ ok: true, stems })
+        fs.rm(outDir, { recursive: true, force: true }).catch(() => {})
+        resolve({ ok: true, cached: false, stems })
       } catch (err) {
         resolve({ ok: false, error: String(err.message || err) })
       }

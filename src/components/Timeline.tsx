@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Clip, Project, Track } from '../types'
-import { clamp, fmtDb, fmtShort } from '../lib/format'
+import { clamp, fmtShort } from '../lib/format'
+import { getPeaks } from '../audio/peaks'
 import { trackHex } from '../lib/project'
 import { PatchCell } from './PatchCell'
 import { Waveform } from './Waveform'
@@ -232,6 +233,8 @@ type ClipProps = {
 
 function ClipView({ clip, track, pps, beat, selected, onMove, onSelect }: ClipProps) {
   const hex = trackHex(track.color)
+  const peak = getPeaks(clip.bufferId)?.peak ?? 0
+  const peakDb = peak > 0 ? `${(20 * Math.log10(peak)).toFixed(1).replace('-', '−')} dB` : 'mudo'
   const width = Math.max(6, clip.duration * pps)
   const ref = useRef<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -271,13 +274,13 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onSelect }: ClipPr
         <span>
           <span className="take">T{clip.take}</span> {clip.name}
         </span>
-        <span>{fmtDb(track.volume)}</span>
+        <span>{peakDb}</span>
       </div>
       <Waveform
         bufferId={clip.bufferId}
         hex={hex}
         width={width - 2}
-        height={Math.max(10, (92 - 20 - 16 - 2) * 1)}
+        height={74}
         offset={clip.offset}
         duration={clip.duration}
       />
