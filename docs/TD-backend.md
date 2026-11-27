@@ -184,7 +184,12 @@ Um job Python curto (`librosa`/`essentia`) devolvendo `{ bpm, key, beats[] }`.
 O resultado popula `project.bpm` e o grid da timeline, e permite o snap por compasso
 que hoje assume BPM fixo.
 
-### F6 — Exportação
+### F6 — Exportação — **implementado (WAV)**
+
+`OfflineAudioContext` no renderer, mesmo grafo de ganho/pan/mute/solo do motor, WAV 16-bit
+na taxa do contexto. Falta MP3/FLAC e exportar stems em lote.
+
+### F6.1 — Especificação original
 
 `OfflineAudioContext` no renderer já basta para o mixdown (soma das faixas respeitando
 mute/solo/gain/pan), mas o arquivo precisa do processo principal:
@@ -193,7 +198,13 @@ mute/solo/gain/pan), mas o arquivo precisa do processo principal:
 - opcional MP3/FLAC via `ffmpeg -i in.wav out.mp3`;
 - exportar stems individuais em lote.
 
-### F7 — Persistência real de sessão
+### F7 — Persistência real de sessão — **implementado**
+
+`.linha` (JSON) + `<nome>.audio/` com os WAVs, deduplicados por sha1. O que ainda falta:
+salvar em FLAC (hoje WAV, ~46 MB por minuto por canal estéreo) e escritor atômico com
+backup antes de sobrescrever.
+
+### F7.1 — Especificação original
 
 O `project:save` atual grava só metadados; os `AudioBuffer`s vivem em memória. Falta:
 

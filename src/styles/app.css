@@ -1418,3 +1418,73 @@
   padding: 1px 3px;
   margin-left: 3px;
 }
+
+.dotdirty {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--chalk-2);
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.session .meta {
+  display: flex;
+  align-items: center;
+}
+
+.speedsel {
+  background: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  color: var(--chalk);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  appearance: none;
+  padding: 1px 0;
+}
+.speedsel:hover {
+  border-bottom-color: var(--line-2);
+}
+.speedsel:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.speedsel option {
+  background: var(--board-2);
+  color: var(--chalk);
+}
+
+.monbtn {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  color: var(--chalk-3);
+  border: 1px solid var(--line);
+  padding: 0 4px;
+  text-transform: uppercase;
+}
+.monbtn:hover:not([disabled]) {
+  color: var(--chalk);
+  border-color: var(--line-2);
+}
+.monbtn.on {
+  background: var(--c1);
+  border-color: var(--c1);
+  color: var(--board);
+}
+.monbtn[disabled] {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.inmeter {
+  width: 62px;
+}
+.inmeter.idle {
+  opacity: 0.35;
+}
+.inmeter i.hot {
+  background: var(--c1);
+}

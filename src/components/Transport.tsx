@@ -22,6 +22,12 @@ type Props = {
   inputOffset: number
   calibrating: boolean
   onCalibrate: () => void
+  speed: number
+  stretching: boolean
+  onSpeed: (v: number) => void
+  armed: boolean
+  monitoring: boolean
+  onMonitor: (v: boolean) => void
   onPlay: () => void
   onStop: () => void
   onRecord: () => void
@@ -52,6 +58,12 @@ export function Transport({
   inputOffset,
   calibrating,
   onCalibrate,
+  speed,
+  stretching,
+  onSpeed,
+  armed,
+  monitoring,
+  onMonitor,
   onPlay,
   onStop,
   onRecord,
@@ -117,6 +129,24 @@ export function Transport({
         </button>
 
         <div className="tbpm">
+          <select
+            className="speedsel"
+            value={speed}
+            onChange={(e) => onSpeed(Number(e.target.value))}
+            disabled={stretching}
+            aria-label="Velocidade de reprodução"
+            title="Tocar mais devagar sem mudar o tom"
+          >
+            {[1, 0.9, 0.8, 0.75, 0.7, 0.6, 0.5].map((v) => (
+              <option key={v} value={v}>
+                {Math.round(v * 100)}%
+              </option>
+            ))}
+          </select>
+          <span className="caps">vel</span>
+        </div>
+
+        <div className="tbpm">
           <input
             className="bpmfield mono"
             value={bpm}
@@ -155,7 +185,23 @@ export function Transport({
         </div>
 
         <div className="tgroup">
-          <span className="caps">entrada</span>
+          <span className="thead">
+            <span className="caps">entrada</span>
+            <button
+              className={`monbtn${monitoring ? ' on' : ''}`}
+              onClick={() => onMonitor(!monitoring)}
+              disabled={!armed}
+              title={
+                monitoring
+                  ? 'Monitoração ligada — cuidado com microfonia'
+                  : 'Ouvir a entrada enquanto grava'
+              }
+              aria-pressed={monitoring}
+            >
+              mon
+            </button>
+          </span>
+          <InputMeter engine={engine} armed={armed} />
           {devices.length > 0 ? (
             <select
               className="devicesel"
@@ -188,6 +234,34 @@ export function Transport({
         </div>
       </div>
     </footer>
+  )
+}
+
+function InputMeter({ engine, armed }: { engine: Engine; armed: boolean }) {
+  const ref = useRef<HTMLSpanElement | null>(null)
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      const el = ref.current?.querySelector('i') as HTMLElement | null
+      if (el) {
+        const v = engine.inputLevel()
+        const db = v > 0 ? 20 * Math.log10(v) : -60
+        const norm = Math.max(0, Math.min(1, (db + 54) / 54))
+        el.style.width = `${(norm * 100).toFixed(1)}%`
+        el.classList.toggle('hot', db > -6)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [engine])
+
+  return (
+    <span className={`meter2 inmeter${armed ? '' : ' idle'}`} ref={ref} aria-hidden="true">
+      <span>
+        <i />
+      </span>
+    </span>
   )
 }
 

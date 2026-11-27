@@ -4,6 +4,7 @@ const fs = require('node:fs/promises')
 const fsSync = require('node:fs')
 const crypto = require('node:crypto')
 const separator = require('./separator.cjs')
+const audiofx = require('./audiofx.cjs')
 
 const isDev = process.env.LINHA_DEV === '1'
 let win = null
@@ -93,26 +94,123 @@ ipcMain.handle('app:info', async () => ({
 
 /* ------------------------------------------------------------- project */
 
-ipcMain.handle('project:save', async (_e, payload) => {
-  const res = await dialog.showSaveDialog(win, {
-    title: 'Salvar sessão',
-    defaultPath: 'sessao.linha.json',
-    filters: [{ name: 'Sessão Linha', extensions: ['json'] }],
-  })
-  if (res.canceled || !res.filePath) return null
-  await fs.writeFile(res.filePath, JSON.stringify(payload, null, 2), 'utf8')
-  return res.filePath
+/* ------------------------------------------------------------- session
+ *
+ * A session is a .linha file plus a sibling folder with the audio it needs.
+ * Identical buffers are written once and referenced by content hash, so a
+ * duplicated channel does not double the project size.
+ */
+
+ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
+  let filePath = opts.path || null
+  if (!filePath) {
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Salvar sessão',
+      defaultPath: path.join(app.getPath('documents'), `${payload.name || 'Sessão'}.linha`),
+      filters: [{ name: 'Sessão Linha', extensions: ['linha'] }],
+    })
+    if (res.canceled || !res.filePath) return null
+    filePath = res.filePath
+  }
+  const res = { filePath }
+
+  const dir = path.dirname(res.filePath)
+  const base = path.basename(res.filePath, '.linha')
+  const audioDir = path.join(dir, `${base}.audio`)
+  await fs.mkdir(audioDir, { recursive: true })
+
+  const written = new Map()
+  for (const item of payload.audio || []) {
+    if (written.has(item.key)) continue
+    const hash = crypto.createHash('sha1').update(Buffer.from(item.bytes)).digest('hex').slice(0, 16)
+    const file = `${hash}.wav`
+    await fs.writeFile(path.join(audioDir, file), Buffer.from(item.bytes))
+    written.set(item.key, file)
+  }
+
+  const session = {
+    schema: 1,
+    name: payload.name,
+    bpm: payload.bpm,
+    beatsPerBar: payload.beatsPerBar,
+    loop: payload.loop,
+    savedAt: new Date().toISOString(),
+    inputOffset: payload.inputOffset,
+    tracks: (payload.tracks || []).map((t) => ({
+      id: t.id,
+      name: t.name,
+      color: t.color,
+      volume: t.volume,
+      pan: t.pan,
+      mute: t.mute,
+      solo: t.solo,
+      kind: t.kind,
+      source: t.source,
+      stem: t.stem,
+      clips: (t.clips || []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        start: c.start,
+        offset: c.offset,
+        duration: c.duration,
+        take: c.take,
+        file: c.buffer ? `./${base}.audio/${written.get(c.buffer) || ''}` : null,
+      })),
+    })),
+  }
+
+  await fs.writeFile(res.filePath, JSON.stringify(session, null, 2), 'utf8')
+  return { path: res.filePath, files: written.size }
 })
 
-ipcMain.handle('project:open', async () => {
-  const res = await dialog.showOpenDialog(win, {
-    title: 'Abrir sessão',
-    properties: ['openFile'],
-    filters: [{ name: 'Sessão Linha', extensions: ['json'] }],
-  })
-  if (res.canceled || !res.filePaths[0]) return null
-  const raw = await fs.readFile(res.filePaths[0], 'utf8')
-  return JSON.parse(raw)
+ipcMain.handle('session:open', async (_e, opts = {}) => {
+  let filePath = opts.path || null
+  if (!filePath) {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Abrir sessão',
+      properties: ['openFile'],
+      filters: [{ name: 'Sessão Linha', extensions: ['linha', 'json'] }],
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    filePath = res.filePaths[0]
+  }
+  const session = JSON.parse(await fs.readFile(filePath, 'utf8'))
+  const dir = path.dirname(filePath)
+
+  const seen = new Map()
+  for (const t of session.tracks || []) {
+    for (const c of t.clips || []) {
+      if (!c.file || seen.has(c.file)) continue
+      const abs = path.resolve(dir, c.file)
+      try {
+        const buf = await fs.readFile(abs)
+        seen.set(c.file, { rel: c.file, path: abs, data: new Uint8Array(buf) })
+      } catch {
+        seen.set(c.file, { rel: c.file, path: abs, missing: true })
+      }
+    }
+  }
+
+  return { path: filePath, dir, session, files: [...seen.values()] }
+})
+
+/* ------------------------------------------------------------ audio fx */
+
+ipcMain.handle('audio:stretch', (_e, payload) => audiofx.stretch(payload))
+
+ipcMain.handle('audio:export', async (_e, { bytes, name, path: target }) => {
+  let filePath = target || null
+  if (!filePath) {
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Exportar mixagem',
+      defaultPath: path.join(app.getPath('music'), `${name || 'mixagem'}.wav`),
+      filters: [{ name: 'WAV', extensions: ['wav'] }],
+    })
+    if (res.canceled || !res.filePath) return null
+    filePath = res.filePath
+  }
+  await fs.writeFile(filePath, Buffer.from(bytes))
+  return { path: filePath, size: bytes.byteLength }
 })
 
 /* ---------------------------------------------------------- separation */

@@ -11,6 +11,8 @@ export type Clip = {
   /** seconds of the buffer used */
   duration: number
   take: number
+  /** the untransformed buffer, so a speed change never compounds */
+  baseBufferId?: string
 }
 
 export type Track = {
@@ -61,6 +63,52 @@ export type SepCheck = {
   audioSeparator: { python: string; version: string } | null
 }
 
+export type SessionPayload = {
+  name: string
+  bpm: number
+  beatsPerBar: number
+  loop: { enabled: boolean; start: number; end: number }
+  inputOffset: number
+  speed?: number
+  tracks: Array<Omit<Track, 'clips'> & { clips: Array<Omit<Clip, 'bufferId'> & { buffer: string }> }>
+  audio: Array<{ key: string; bytes: Uint8Array }>
+}
+
+export type SessionFile = {
+  path: string
+  dir: string
+  session: {
+    schema: number
+    name: string
+    bpm: number
+    beatsPerBar: number
+    loop: { enabled: boolean; start: number; end: number }
+    inputOffset?: number
+    tracks: Array<{
+      id: string
+      name: string
+      color: number
+      volume: number
+      pan: number
+      mute: boolean
+      solo: boolean
+      kind: 'stem' | 'instrument'
+      source: string
+      stem?: string
+      clips: Array<{
+        id: string
+        name: string
+        start: number
+        offset: number
+        duration: number
+        take: number
+        file: string | null
+      }>
+    }>
+  }
+  files: Array<{ rel: string; path: string; data?: Uint8Array; missing?: boolean }>
+}
+
 export type NativeFile = {
   name: string
   path?: string
@@ -77,8 +125,19 @@ declare global {
       pathForFile: (file: File) => string | undefined
       readFile: (p: string) => Promise<NativeFile>
       appInfo: () => Promise<{ platform: string; version: string; electron: string; userData: string }>
-      saveProject: (payload: unknown) => Promise<string | null>
-      openProject: () => Promise<unknown | null>
+      saveSession: (
+        payload: SessionPayload,
+        opts?: { path?: string },
+      ) => Promise<{ path: string; files: number } | null>
+      openSession: (opts?: { path?: string }) => Promise<SessionFile | null>
+      audio: {
+        stretch: (opts: { data: Uint8Array; factor: number }) => Promise<
+          { ok: true; bytes: Uint8Array; factor: number; cached: boolean } | { ok: false; error: string }
+        >
+        export: (opts: { bytes: Uint8Array; name: string; path?: string }) => Promise<
+          { path: string; size: number } | null
+        >
+      }
       sep: {
         check: () => Promise<SepCheck>
         models: () => Promise<{ modelDir: string }>

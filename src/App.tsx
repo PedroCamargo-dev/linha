@@ -16,7 +16,8 @@ import {
   type RecipeId,
 } from './lib/models'
 import { barsBeats, clamp, fmtShort, fmtTime } from './lib/format'
-import type { Project, SepCheck, Track } from './types'
+import type { Clip, Project, SepCheck, SessionPayload, Track } from './types'
+import { encodeWav } from './lib/wav'
 
 export default function App() {
   const engineRef = useRef<Engine | null>(null)
@@ -63,10 +64,27 @@ export default function App() {
   /** synchronous guard: React state is too slow to stop a double click */
   const busy = useRef(false)
   const [adding, setAdding] = useState<{ done: number; total: number } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const [stretching, setStretching] = useState(false)
+  const [monitoring, setMonitoring] = useState(false)
+  const baseBuffers = useRef(new Map<string, AudioBuffer>())
+  const stretchCache = useRef(new Map<string, string>())
+  const [dirty, setDirty] = useState(false)
+  const [sessionPath, setSessionPath] = useState<string | null>(null)
+  const skipDirty = useRef(false)
 
   useEffect(() => {
     engine.inputOffset = (Number.isFinite(inputOffset) ? inputOffset : 0) / 1000
   }, [engine, inputOffset])
+
+  useEffect(() => {
+    if (skipDirty.current) {
+      skipDirty.current = false
+      return
+    }
+    setDirty(true)
+  }, [project])
 
   const duration = useMemo(() => projectDuration(project.tracks), [project.tracks])
   const anySolo = project.tracks.some((t) => t.solo)
@@ -276,17 +294,6 @@ export default function App() {
     })
     say('Sessão de exemplo gerada aqui no computador. Áudio sintético, nada baixado.')
   }, [engine, say])
-
-  // dev-only probe, so the recording and seek maths can be measured from outside
-  useEffect(() => {
-    if (import.meta.env.DEV) {
-      ;(window as unknown as Record<string, unknown>).__linha = {
-        engine,
-        position: () => engine.getPosition(),
-        inputOffset: () => engine.inputOffset,
-      }
-    }
-  }, [engine])
 
   // dev affordance: ?demo=1 opens the synthetic session, so screenshots and
   // regression comparisons do not need a real file.
@@ -591,6 +598,290 @@ export default function App() {
     }
   }, [deviceId, engine, inputOffset, project.tracks, refreshInputs, say])
 
+  /* ---------------------------------------------------------- input monitor */
+
+  useEffect(() => {
+    const armed = project.tracks.find((t) => t.armed)
+    if (!armed) {
+      engine.closeInputMonitor()
+      return
+    }
+    engine.openInputMonitor(deviceId || undefined).catch(() => {
+      /* no device: the meter just stays at zero */
+    })
+  }, [deviceId, engine, project.tracks])
+
+  useEffect(() => {
+    engine.setInputMonitoring(monitoring)
+    return () => engine.setInputMonitoring(false)
+  }, [engine, monitoring])
+
+  /* ---------------------------------------------------------------- speed */
+
+  const applySpeed = useCallback(
+    async (target: number) => {
+      if (!window.linha || busy.current || target === speed) return
+      const factor = speed / target // how much longer every second becomes
+      busy.current = true
+      setStretching(true)
+      if (engine.playing) {
+        engine.stop()
+        setPlaying(false)
+      }
+      try {
+        const baseOf = (c: Clip) => c.baseBufferId ?? c.bufferId
+        const ids = new Set<string>()
+        for (const t of project.tracks) for (const c of t.clips) ids.add(baseOf(c))
+        for (const id of ids) {
+          if (baseBuffers.current.has(id)) continue
+          const buf = engine.getBuffer(id)
+          if (buf) baseBuffers.current.set(id, buf)
+        }
+
+        const mapped = new Map<string, string>()
+        for (const id of ids) {
+          if (target === 1) {
+            mapped.set(id, id)
+            continue
+          }
+          const key = `${id}@${target}`
+          const hit = stretchCache.current.get(key)
+          if (hit && engine.hasBuffer(hit)) {
+            mapped.set(id, hit)
+            continue
+          }
+          const base = baseBuffers.current.get(id)
+          if (!base) continue
+          const res = await window.linha.audio.stretch({ data: encodeWav(base), factor: target })
+          if (!res.ok) {
+            say(res.error, true)
+            return
+          }
+          const bytes = res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength)
+          const buf = await engine.decode(bytes as ArrayBuffer)
+          const newId = uid('buf')
+          engine.putBuffer(newId, buf)
+          putPeaks(newId, computePeaks(buf))
+          stretchCache.current.set(key, newId)
+          mapped.set(id, newId)
+        }
+
+        setProject((p) => ({
+          ...p,
+          bpm: Math.round((p.bpm / factor) * 100) / 100,
+          loop: { ...p.loop, start: p.loop.start * factor, end: p.loop.end * factor },
+          tracks: p.tracks.map((t) => ({
+            ...t,
+            clips: t.clips.map((c) => {
+              const base = baseOf(c)
+              return {
+                ...c,
+                baseBufferId: base,
+                bufferId: mapped.get(base) ?? c.bufferId,
+                start: c.start * factor,
+                offset: c.offset * factor,
+                duration: c.duration * factor,
+              }
+            }),
+          })),
+        }))
+        engine.setPosition(engine.getPosition() * factor)
+        setSpeed(target)
+        say(
+          target === 1
+            ? 'Velocidade normal, tom preservado.'
+            : `${Math.round(target * 100)}% sem mudar o tom.`,
+        )
+      } catch (err) {
+        say(`Não consegui desacelerar: ${(err as Error).message}`, true)
+      } finally {
+        setStretching(false)
+        busy.current = false
+      }
+    },
+    [engine, project.tracks, say, speed],
+  )
+
+  /* ---------------------------------------------------------------- export */
+
+  const exportMix = useCallback(async (overridePath?: string) => {
+    if (!window.linha) {
+      say('Exportar acontece no app instalado.', true)
+      return
+    }
+    if (busy.current) return
+    const end = projectDuration(project.tracks)
+    if (!end) {
+      say('Não há áudio para exportar.', true)
+      return
+    }
+    busy.current = true
+    try {
+      const sr = engine.ctx.sampleRate
+      const offline = new OfflineAudioContext(2, Math.ceil((end + 0.2) * sr), sr)
+      const master = offline.createGain()
+      master.gain.value = 1
+      master.connect(offline.destination)
+      const anySolo = project.tracks.some((t) => t.solo)
+
+      for (const track of project.tracks) {
+        const audible = !track.mute && (!anySolo || track.solo)
+        if (!audible) continue
+        const gain = offline.createGain()
+        gain.gain.value = track.volume
+        const pan = offline.createStereoPanner()
+        pan.pan.value = track.pan
+        gain.connect(pan)
+        pan.connect(master)
+        for (const clip of track.clips) {
+          const buffer = engine.getBuffer(clip.bufferId)
+          if (!buffer) continue
+          const src = offline.createBufferSource()
+          src.buffer = buffer
+          src.connect(gain)
+          src.start(clip.start, clip.offset, clip.duration)
+        }
+      }
+
+      const rendered = await offline.startRendering()
+      const bytes = encodeWav(rendered)
+      const res = await window.linha.audio.export({
+        bytes,
+        name: project.name.replace(/[\/]/g, '-'),
+        path: overridePath,
+      })
+      if (res) say(`Mixagem exportada · ${(res.size / 1048576).toFixed(1)} MB`)
+    } catch (err) {
+      say(`Não consegui exportar: ${(err as Error).message}`, true)
+    } finally {
+      busy.current = false
+    }
+  }, [engine, project.name, project.tracks, say])
+
+  /* --------------------------------------------------------------- session */
+
+  const saveSession = useCallback(async (saveAs = false, overridePath?: string) => {
+    if (!window.linha) {
+      say('Salvar sessão acontece no app instalado.', true)
+      return
+    }
+    if (saving) return
+    setSaving(true)
+    try {
+      const audio: Array<{ key: string; bytes: Uint8Array }> = []
+      const seen = new Set<string>()
+      for (const t of project.tracks) {
+        for (const c of t.clips) {
+          if (seen.has(c.bufferId)) continue
+          seen.add(c.bufferId)
+          const buf = engine.getBuffer(c.bufferId)
+          if (buf) audio.push({ key: c.bufferId, bytes: encodeWav(buf) })
+        }
+      }
+      const payload: SessionPayload = {
+        name: project.name,
+        bpm: project.bpm,
+        beatsPerBar: project.beatsPerBar,
+        loop: project.loop,
+        inputOffset,
+        speed: 1,
+        audio,
+        tracks: project.tracks.map((t) => ({
+          ...t,
+          clips: t.clips.map((c) => ({ ...c, buffer: c.bufferId })),
+        })),
+      }
+      const target = overridePath ?? (saveAs ? undefined : sessionPath ?? undefined)
+      const res = await window.linha.saveSession(payload, { path: target })
+      if (res) {
+        skipDirty.current = true
+        setDirty(false)
+        setSessionPath(res.path)
+        say(`Sessão salva · ${res.files} áudio(s) · ${res.path.split('/').pop()}`)
+      }
+    } catch (err) {
+      say(`Não consegui salvar: ${(err as Error).message}`, true)
+    } finally {
+      setSaving(false)
+    }
+  }, [engine, inputOffset, project, say, saving, sessionPath])
+
+  const openSession = useCallback(async (overridePath?: string) => {
+    if (!window.linha) return
+    const res = await window.linha.openSession(overridePath ? { path: overridePath } : undefined)
+    if (!res) return
+    try {
+      const bufferFor = new Map<string, string>()
+      const pathFor = new Map<string, string>()
+      for (const f of res.files) {
+        if (!f.data) continue
+        const bytes = f.data.buffer.slice(f.data.byteOffset, f.data.byteOffset + f.data.byteLength)
+        const buf = await engine.decode(bytes as ArrayBuffer)
+        const id = uid('buf')
+        engine.putBuffer(id, buf)
+        putPeaks(id, computePeaks(buf))
+        bufferFor.set(f.rel, id)
+        pathFor.set(f.rel, f.path)
+      }
+
+      const tracks: Track[] = []
+      for (const t of res.session.tracks) {
+        const clips: Clip[] = []
+        for (const c of t.clips) {
+          const bufferId = c.file ? bufferFor.get(c.file) : undefined
+          if (!bufferId) continue
+          clips.push({
+            id: c.id || uid('clip'),
+            bufferId,
+            name: c.name,
+            start: c.start,
+            offset: c.offset,
+            duration: c.duration,
+            take: c.take,
+          })
+        }
+        const firstFile = t.clips.find((c) => c.file)?.file
+        tracks.push({
+          ...t,
+          armed: false,
+          clips,
+          sourcePath: firstFile ? pathFor.get(firstFile) : undefined,
+        })
+      }
+
+      skipDirty.current = true
+      setProject({
+        name: res.session.name,
+        bpm: res.session.bpm,
+        beatsPerBar: res.session.beatsPerBar,
+        loop: res.session.loop,
+        tracks,
+        duration: projectDuration(tracks),
+      })
+      if (typeof res.session.inputOffset === 'number') setInputOffset(res.session.inputOffset)
+      setSelectedClip(null)
+      setDirty(false)
+      setSessionPath(res.path)
+      say(`${tracks.length} canais carregados de ${res.path.split('/').pop()}`)
+    } catch (err) {
+      say(`Sessão corrompida: ${(err as Error).message}`, true)
+    }
+  }, [engine, say])
+
+  // dev-only probe, so the recording and seek maths can be measured from outside
+  useEffect(() => {
+    if (import.meta.env.DEV) {
+      ;(window as unknown as Record<string, unknown>).__linha = {
+        engine,
+        position: () => engine.getPosition(),
+        inputOffset: () => engine.inputOffset,
+        saveTo: (p: string) => saveSession(false, p),
+        exportTo: (p: string) => exportMix(p),
+        openFrom: (p: string) => openSession(p),
+      }
+    }
+  }, [engine, exportMix, openSession, saveSession])
+
   /* --------------------------------------------------------------- editing */
 
   const updateTrack = useCallback((id: string, patch: Partial<Track>) => {
@@ -737,7 +1028,14 @@ export default function App() {
           break
         case 'KeyS':
           e.preventDefault()
-          splitAtPlayhead()
+          if (e.ctrlKey || e.metaKey) void saveSession(e.shiftKey)
+          else splitAtPlayhead()
+          break
+        case 'KeyO':
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault()
+            void openSession()
+          }
           break
         case 'KeyD':
           e.preventDefault()
@@ -764,7 +1062,18 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [addTrack, deleteSelected, duplicateTrack, engine, splitAtPlayhead, stopAll, togglePlay, toggleRecord])
+  }, [
+    addTrack,
+    deleteSelected,
+    duplicateTrack,
+    engine,
+    openSession,
+    saveSession,
+    splitAtPlayhead,
+    stopAll,
+    togglePlay,
+    toggleRecord,
+  ])
 
   /* ------------------------------------------------------------------ wheel */
 
@@ -807,6 +1116,7 @@ export default function App() {
             spellCheck={false}
           />
           <span className="meta">
+            {dirty && <span className="dotdirty" aria-label="alterações não salvas" />}
             {project.tracks.length} canais · {project.bpm} BPM ·{' '}
             {duration > 0 ? fmtTime(duration).slice(0, 5) : 'vazio'}
           </span>
@@ -831,8 +1141,22 @@ export default function App() {
           >
             Atalhos
           </button>
-          <button className="btn" onClick={openFiles} title="Abrir áudio do computador">
-            Abrir áudio
+          <button className="btn ghost" onClick={() => void openSession()} title="Abrir sessão .linha (Ctrl+O)">
+            Abrir
+          </button>
+          <button
+            className="btn ghost"
+            onClick={() => void saveSession(false)}
+            disabled={saving}
+            title="Salvar sessão (Ctrl+S, Shift+Ctrl+S salva como)"
+          >
+            {saving ? 'salvando…' : 'Salvar'}
+          </button>
+          <button className="btn" onClick={openFiles} title="Importar áudio para a sessão">
+            Importar
+          </button>
+          <button className="btn ghost" onClick={() => void exportMix()} title="Exportar a mixagem em WAV">
+            Exportar
           </button>
           <button className="btn primary" onClick={() => setSheetOpen(true)}>
             Separar stems
@@ -940,6 +1264,12 @@ export default function App() {
           })
         }
         onZoom={(v) => setPps(v)}
+        speed={speed}
+        stretching={stretching}
+        onSpeed={(v) => void applySpeed(v)}
+        armed={project.tracks.some((t) => t.armed)}
+        monitoring={monitoring}
+        onMonitor={setMonitoring}
       />
 
       <SeparatorSheet

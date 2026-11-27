@@ -103,6 +103,10 @@ export class Engine {
   private clickBuffer: AudioBuffer | null = null
   private accentBuffer: AudioBuffer | null = null
   private captureModule: Promise<void> | null = null
+  private inputStream: MediaStream | null = null
+  private inputAnalyser: AnalyserNode | null = null
+  private inputSource: MediaStreamAudioSourceNode | null = null
+  private monitoring = false
   /** measured input latency in seconds, subtracted when a take is placed */
   inputOffset = 0
 
@@ -697,6 +701,67 @@ export class Engine {
     g.gain.value = gain
     src.connect(g).connect(this.master)
     src.start(Math.max(at, this.ctx.currentTime + 0.01))
+  }
+
+  /** Open (or reuse) the input just to meter it while a channel is armed. */
+  async openInputMonitor(deviceId?: string): Promise<void> {
+    await this.resume()
+    if (this.inputStream) return
+    const stream = await this.openInput(deviceId)
+    const source = this.ctx.createMediaStreamSource(stream)
+    const analyser = this.ctx.createAnalyser()
+    analyser.fftSize = 512
+    analyser.smoothingTimeConstant = 0.4
+    source.connect(analyser)
+    this.inputStream = stream
+    this.inputSource = source
+    this.inputAnalyser = analyser
+    if (this.monitoring) source.connect(this.master)
+  }
+
+  closeInputMonitor(): void {
+    if (this.inputSource) {
+      try {
+        this.inputSource.disconnect()
+      } catch {
+        /* already gone */
+      }
+    }
+    this.inputStream?.getTracks().forEach((t) => t.stop())
+    this.inputStream = null
+    this.inputSource = null
+    this.inputAnalyser = null
+  }
+
+  setInputMonitoring(on: boolean): void {
+    this.monitoring = on
+    if (!this.inputSource) return
+    if (on) {
+      try {
+        this.inputSource.connect(this.master)
+      } catch {
+        /* already connected */
+      }
+    } else {
+      try {
+        this.inputSource.disconnect(this.master)
+      } catch {
+        /* already disconnected */
+      }
+    }
+  }
+
+  inputLevel(): number {
+    if (!this.inputAnalyser) return 0
+    const arr = new Float32Array(this.inputAnalyser.fftSize)
+    this.inputAnalyser.getFloatTimeDomainData(arr)
+    let peak = 0
+    for (let i = 0; i < arr.length; i++) peak = Math.max(peak, Math.abs(arr[i]))
+    return peak
+  }
+
+  get hasInputMonitor(): boolean {
+    return !!this.inputStream
   }
 
   async openInput(deviceId?: string): Promise<MediaStream> {

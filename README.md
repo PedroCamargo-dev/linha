@@ -80,6 +80,29 @@ O seletor no canto inferior direito lista as entradas que o sistema oferece
 (`enumerateDevices`). Escolha a interface antes de armar um canal; a gravação usa
 exatamente essa entrada, sem cancelamento de eco nem ganho automático.
 
+## Sessão em disco
+
+**Salvar** (`Ctrl+S`) grava um arquivo `.linha` mais uma pasta `<nome>.audio/` ao lado, com
+o áudio que a sessão usa. Buffers idênticos são gravados uma vez só e referenciados por
+hash, então duplicar um canal não dobra o projeto. **Abrir** (`Ctrl+O`) devolve canais,
+níveis, pan, loop, BPM e a posição dos clipes.
+
+## Tocar mais devagar
+
+O seletor **VEL** desce até 50% sem mudar o tom: o `ffmpeg atempo` re-renderiza cada buffer
+e a timeline inteira é reescalada (BPM e clipes junto). Voltar a 100% sempre parte do áudio
+original, então não acumula degradação. 15 s em 75% levam ~2 s para ficarem prontos.
+
+## Exportar
+
+**Exportar** renderiza a mixagem respeitando mute, solo, ganho e pan, e grava um WAV
+estéreo na taxa do motor.
+
+## Gravação
+
+Com um canal armado, a entrada da interface é aberta para **medir nível** e, se você
+quiser, para **monitorar** (`MON`). A monitoração vem desligada para não dar microfonia.
+
 ## Atalhos
 
 | Tecla | Ação |
@@ -89,6 +112,10 @@ exatamente essa entrada, sem cancelamento de eco nem ganho automático.
 | `L` | ligar/desligar o loop |
 | `K` | metrônomo |
 | `T` | novo canal |
+| `S` | dividir o clipe no playhead |
+| `D` | duplicar o canal |
+| `Ctrl+S` | salvar a sessão |
+| `Ctrl+O` | abrir uma sessão |
 | `Home` | voltar ao início |
 | `Delete` | apagar o clipe selecionado |
 | `+` / `−` | zoom horizontal |
