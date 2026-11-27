@@ -1,0 +1,283 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import type { Clip, Project, Track } from '../types'
+import { clamp, fmtShort, fmtDb } from '../lib/format'
+import { trackHex } from '../lib/project'
+import { PatchCell } from './PatchCell'
+import { Waveform } from './Waveform'
+
+type Props = {
+  project: Project
+  pps: number
+  selectedClip: string | null
+  recordingTrack: string | null
+  anySolo: boolean
+  scrollerRef: RefObject<HTMLDivElement>
+  playheadRef: RefObject<HTMLDivElement>
+  headRef: RefObject<HTMLDivElement>
+  onSeek: (t: number) => void
+  onUpdateTrack: (id: string, patch: Partial<Track>) => void
+  onMoveClip: (trackId: string, clipId: string, start: number) => void
+  onSelectClip: (id: string | null) => void
+  onLoop: (patch: Partial<Project['loop']>) => void
+  onAddTrack: () => void
+  empty?: React.ReactNode
+}
+
+const PATCH = 208
+
+export function Timeline(props: Props) {
+  const {
+    project,
+    pps,
+    selectedClip,
+    recordingTrack,
+    anySolo,
+    scrollerRef,
+    playheadRef,
+    headRef,
+    onSeek,
+    onUpdateTrack,
+    onMoveClip,
+    onSelectClip,
+    onLoop,
+    onAddTrack,
+    empty,
+  } = props
+
+  const beat = 60 / project.bpm
+  const bar = beat * project.beatsPerBar
+  const barPx = bar * pps
+  const beatPx = beat * pps
+  const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
+  useEffect(() => {
+    const onResize = () => setViewport(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const content = Math.max(project.duration + bar * 2, bar * 10, 24)
+  const width = Math.max(Math.round(content * pps), viewport - PATCH - 4)
+
+  const span = width / pps
+  const labels = useMemo(() => {
+    const stride = Math.max(1, Math.ceil(72 / Math.max(1, barPx)))
+    const out: Array<{ t: number; bar: number }> = []
+    for (let i = 0; i * bar <= span; i += stride) {
+      out.push({ t: i * bar, bar: i + 1 })
+    }
+    return out
+  }, [bar, barPx, span])
+
+  const rulerRef = useRef<HTMLDivElement | null>(null)
+
+  const seekFromEvent = useCallback(
+    (clientX: number, target: HTMLElement) => {
+      const rect = target.getBoundingClientRect()
+      const x = clientX - rect.left
+      onSeek(clamp(x / pps, 0, span))
+    },
+    [onSeek, pps, span],
+  )
+
+  const onRulerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    const startX = e.clientX
+    if (e.shiftKey) {
+      const rect = el.getBoundingClientRect()
+      const t0 = clamp((startX - rect.left) / pps, 0, span)
+      let t1 = t0
+      const move = (ev: PointerEvent) => {
+        t1 = clamp((ev.clientX - rect.left) / pps, 0, span)
+        onLoop({ start: Math.min(t0, t1), end: Math.max(t0, t1), enabled: true })
+      }
+      const up = () => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+      onLoop({ start: t0, end: t0 + 0.001, enabled: true })
+      return
+    }
+    seekFromEvent(startX, el)
+    const move = (ev: PointerEvent) => seekFromEvent(ev.clientX, el)
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const dragLoop = (edge: 'l' | 'r') => (e: React.PointerEvent) => {
+    e.stopPropagation()
+    const move = (ev: PointerEvent) => {
+      const rect = rulerRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const t = clamp((ev.clientX - rect.left) / pps, 0, span)
+      if (edge === 'l') onLoop({ start: Math.min(t, project.loop.end - beat / 2) })
+      else onLoop({ end: Math.max(t, project.loop.start + beat / 2) })
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const gridStyle = {
+    backgroundImage: `repeating-linear-gradient(90deg, rgba(232,229,217,0.17) 0 1px, transparent 1px ${barPx}px), repeating-linear-gradient(90deg, rgba(232,229,217,0.055) 0 1px, transparent 1px ${beatPx}px)`,
+    backgroundSize: `${barPx}px 100%, ${beatPx}px 100%`,
+  } as const
+
+  return (
+    <div className="scroller" ref={scrollerRef} onPointerDown={() => onSelectClip(null)}>
+      <div className="inner" style={{ width: PATCH + width }}>
+        <div className="rulerrow">
+          <div className="corner">
+            <span className="caps">canais · {project.tracks.length}</span>
+            <span className="mono cornerbpm">{project.bpm} bpm</span>
+          </div>
+          <div className="ruler" ref={rulerRef} style={{ width }} onPointerDown={onRulerDown}>
+            {labels.map((l) => (
+              <div key={l.t} className="tick bar" style={{ left: l.t * pps }}>
+                <span>{fmtShort(l.t)}</span>
+              </div>
+            ))}
+            {project.loop.enabled && project.loop.end > project.loop.start && (
+              <div
+                className="loopband"
+                style={{ left: project.loop.start * pps, width: (project.loop.end - project.loop.start) * pps }}
+              >
+                <span className="handle l" onPointerDown={dragLoop('l')} />
+                <span className="handle r" onPointerDown={dragLoop('r')} />
+              </div>
+            )}
+            {project.tracks.length > 0 && <div className="headmark" ref={headRef} />}
+          </div>
+        </div>
+
+        {project.tracks.length === 0 && (
+          <div className="emptygrid" style={{ width, ...gridStyle }} aria-hidden="true" />
+        )}
+        {project.tracks.length === 0 && empty}
+
+        {project.tracks.map((track, i) => (
+          <div className="row" key={track.id}>
+            <PatchCell
+              track={track}
+              index={i}
+              selected={selectedClip !== null && track.clips.some((c) => c.id === selectedClip)}
+              recording={recordingTrack === track.id}
+              anySolo={anySolo}
+              onUpdate={(patch) => onUpdateTrack(track.id, patch)}
+            />
+            <div className="lane" style={{ width, ...gridStyle }}>
+              {track.clips.map((clip) => (
+                <ClipView
+                  key={clip.id}
+                  clip={clip}
+                  track={track}
+                  pps={pps}
+                  beat={beat}
+                  selected={selectedClip === clip.id}
+                  onMove={onMoveClip}
+                  onSelect={onSelectClip}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+
+        {project.tracks.length > 0 && (
+          <div className="addrow">
+            <div className="pcell-add">
+              <button onClick={onAddTrack}>+ canal</button>
+            </div>
+            <div className="dash" />
+          </div>
+        )}
+
+        {project.loop.enabled && project.loop.end > project.loop.start && (
+          <div
+            className="loopoverlay"
+            aria-hidden="true"
+            style={{ left: PATCH + project.loop.start * pps, width: (project.loop.end - project.loop.start) * pps }}
+          />
+        )}
+
+        {project.tracks.length > 0 && (
+          <div className="playhead" ref={playheadRef} style={{ left: PATCH }} />
+        )}
+      </div>
+    </div>
+  )
+}
+
+type ClipProps = {
+  clip: Clip
+  track: Track
+  pps: number
+  beat: number
+  selected: boolean
+  onMove: (trackId: string, clipId: string, start: number) => void
+  onSelect: (id: string | null) => void
+}
+
+function ClipView({ clip, track, pps, beat, selected, onMove, onSelect }: ClipProps) {
+  const hex = trackHex(track.color)
+  const width = Math.max(6, clip.duration * pps)
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [dragging, setDragging] = useState(false)
+
+  const down = (e: React.PointerEvent) => {
+    e.stopPropagation()
+    onSelect(clip.id)
+    const startX = e.clientX
+    const origin = clip.start
+    let moved = false
+    setDragging(true)
+    const move = (ev: PointerEvent) => {
+      const dt = (ev.clientX - startX) / pps
+      if (Math.abs(ev.clientX - startX) > 2) moved = true
+      const snapped = Math.max(0, Math.round((origin + dt) / beat) * beat)
+      onMove(track.id, clip.id, snapped)
+    }
+    const up = () => {
+      setDragging(false)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      if (!moved) onSelect(clip.id)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  return (
+    <div
+      ref={ref}
+      className={`clip${selected ? ' sel' : ''}${dragging ? ' dragging' : ''}`}
+      style={{ ['--k' as string]: hex, left: clip.start * pps, width }}
+      onPointerDown={down}
+      title={`${clip.name} · take ${clip.take} · ${fmtShort(clip.duration)}`}
+    >
+      <div className="chead">
+        <span>
+          <span className="take">T{clip.take}</span> {clip.name}
+        </span>
+        <span>{fmtDb(track.volume)}</span>
+      </div>
+      <Waveform
+        bufferId={clip.bufferId}
+        hex={hex}
+        width={width - 2}
+        height={Math.max(10, (92 - 20 - 16 - 2) * 1)}
+        offset={clip.offset}
+        duration={clip.duration}
+      />
+    </div>
+  )
+}
+
+// tiny local helper so the component stays readable

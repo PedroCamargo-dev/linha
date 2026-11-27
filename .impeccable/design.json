@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T12:20:00.000Z",
+  "title": "Design System: Linha",
+  "extensions": {
+    "colorMeta": {
+      "board": {
+        "role": "neutral",
+        "displayName": "Chalkboard Green Board",
+        "canonical": "#1b241e",
+        "tonalRamp": ["#0c110e", "#121814", "#1b241e", "#232e27", "#2c3830", "#3b4840", "#55635a", "#78857c"]
+      },
+      "chalk": {
+        "role": "neutral",
+        "displayName": "Chalk White",
+        "canonical": "#e8e5d9",
+        "tonalRamp": ["#2a2f2c", "#3f453f", "#5a605a", "#767b74", "#959992", "#b4b7b0", "#d0d2ca", "#e8e5d9"]
+      },
+      "chalk-clay": {
+        "role": "primary",
+        "displayName": "Calibration Clay",
+        "canonical": "#d9694f",
+        "tonalRamp": ["#2e1410", "#4a2018", "#6d2f22", "#93402d", "#b7523b", "#d9694f", "#e89380", "#f4c2b6"]
+      },
+      "chalk-ochre": {
+        "role": "secondary",
+        "displayName": "Ochre Stick",
+        "canonical": "#d9b44a",
+        "tonalRamp": ["#2b2210", "#473915", "#6b561c", "#8e7326", "#b5952f", "#d9b44a", "#e8cd82", "#f3e4b8"]
+      },
+      "chalk-moss": {
+        "role": "tertiary",
+        "displayName": "Moss Stick",
+        "canonical": "#7fa06a",
+        "tonalRamp": ["#131c10", "#1f2d19", "#314426", "#455c33", "#5c7a44", "#7fa06a", "#a3bd93", "#cadbbf"]
+      },
+      "chalk-slate": {
+        "role": "tertiary",
+        "displayName": "Slate Stick",
+        "canonical": "#6f96b5",
+        "tonalRamp": ["#0f1820", "#182733", "#233a4b", "#315064", "#4a7190", "#6f96b5", "#9db9cf", "#c8d8e4"]
+      },
+      "chalk-mauve": {
+        "role": "tertiary",
+        "displayName": "Mauve Stick",
+        "canonical": "#b48fb0",
+        "tonalRamp": ["#221a21", "#352734", "#4c3a4b", "#665066", "#8a6e89", "#b48fb0", "#cfb3cb", "#e6d6e3"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "First-run statement", "purpose": "Only on an empty session." },
+      "title": { "displayName": "Session title", "purpose": "Session name and sheet header." },
+      "body": { "displayName": "Sheet copy", "purpose": "Explanatory prose, capped at 46ch." },
+      "label": { "displayName": "Label", "purpose": "Section labels, button text, uppercase tracked." },
+      "data": { "displayName": "Data", "purpose": "Timecode, bars, dB, and every changing number." }
+    },
+    "shadows": [
+      {
+        "name": "sheet-cast",
+        "value": "-28px 0 48px -24px rgba(0,0,0,0.65)",
+        "purpose": "Separates the sliding separator sheet from the timeline. The only shadow in the system."
+      }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Default easing for state transitions and panel travel." },
+      { "name": "cable-draw", "value": "460ms cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "The signature move: the chalk cable draws jack to jack when a channel is armed." }
+    ],
+    "breakpoints": [
+      { "name": "minimum", "value": "1024px" },
+      { "name": "target", "value": "1440px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Plain 1px stroke; hover is a chalk wash, never a colour fill.",
+      "html": "<button class=\"ds-btn\">ABRIR ÁUDIO</button>",
+      "css": ".ds-btn { height: 28px; padding: 0 12px; border: 1px solid rgba(232,229,217,0.28); background: transparent; color: #e8e5d9; font-family: 'Archivo Narrow', sans-serif; text-transform: uppercase; letter-spacing: 0.14em; font-size: 9.5px; font-weight: 600; border-radius: 1px; cursor: pointer; transition: background 120ms cubic-bezier(0.16,1,0.3,1), border-color 120ms; } .ds-btn:hover { background: rgba(232,229,217,0.08); border-color: rgba(232,229,217,0.46); } .ds-btn:focus-visible { outline: 1px dashed #b9c2b6; outline-offset: 2px; }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The important one among equals: a 6% chalk wash inside the stroke.",
+      "html": "<button class=\"ds-btn-primary\">SEPARAR STEMS</button>",
+      "css": ".ds-btn-primary { height: 28px; padding: 0 12px; border: 1px solid rgba(232,229,217,0.46); background: rgba(232,229,217,0.06); color: #e8e5d9; font-family: 'Archivo Narrow', sans-serif; text-transform: uppercase; letter-spacing: 0.14em; font-size: 9.5px; font-weight: 600; border-radius: 1px; cursor: pointer; } .ds-btn-primary:hover { background: rgba(232,229,217,0.12); }"
+    },
+    {
+      "name": "Transport Key",
+      "kind": "button",
+      "refersTo": "transport-key",
+      "description": "42px square; play is the only inverted key in the system.",
+      "html": "<button class=\"ds-tkey ds-tkey-play\"><svg width=\"11\" height=\"12\" viewBox=\"0 0 11 12\" aria-hidden=\"true\"><path d=\"M1 1.2 10 6 1 10.8Z\" fill=\"currentColor\"/></svg></button>",
+      "css": ".ds-tkey { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid rgba(232,229,217,0.28); background: transparent; color: #e8e5d9; border-radius: 1px; cursor: pointer; } .ds-tkey:hover { border-color: rgba(232,229,217,0.46); background: rgba(232,229,217,0.06); } .ds-tkey-play { background: #e8e5d9; color: #1b241e; border-color: #e8e5d9; } .ds-tkey-play:hover { background: #fff; }"
+    },
+    {
+      "name": "Channel Key",
+      "kind": "button",
+      "refersTo": "channel-key",
+      "description": "Mute / solo / arm, 18x16, in the channel strip.",
+      "html": "<div class=\"ds-keys\"><span class=\"ds-k ds-k-on\">M</span><span class=\"ds-k\">S</span><span class=\"ds-k ds-k-rec\">●</span></div>",
+      "css": ".ds-keys { display: flex; gap: 3px; } .ds-k { width: 18px; height: 16px; display: grid; place-items: center; border: 1px solid rgba(232,229,217,0.28); color: #8b968b; font-family: 'Archivo Narrow', sans-serif; font-size: 8.5px; font-weight: 700; border-radius: 1px; cursor: pointer; } .ds-k:hover { color: #e8e5d9; border-color: rgba(232,229,217,0.46); } .ds-k-on { background: #e8e5d9; color: #1b241e; border-color: #e8e5d9; } .ds-k-rec { color: #d9694f; border-color: rgba(217,105,79,0.55); }"
+    },
+    {
+      "name": "Patch Cell",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "The channel strip: number, colour chip, name, source, chalk cable, keys, fader, panorama.",
+      "html": "<div class=\"ds-patch\"><div class=\"ds-pc-head\"><span class=\"ds-pc-num\">02</span><i class=\"ds-pc-chip\"></i><span class=\"ds-pc-name\">Bateria</span></div><div class=\"ds-pc-src\">DEMUCS · STEM</div><div class=\"ds-cable\"><i style=\"border-color:#d9b44a\"></i><span style=\"background:#d9b44a\"></span><i style=\"border-color:#d9b44a\"></i></div><div class=\"ds-pc-ctl\"><span class=\"ds-k ds-k-on\">M</span><span class=\"ds-k\">S</span><span class=\"ds-k ds-k-rec\">●</span><span class=\"ds-db\">−6.5</span></div></div>",
+      "css": ".ds-patch { width: 208px; padding: 11px; background: #1b241e; border: 1px solid rgba(232,229,217,0.14); font-family: Archivo, sans-serif; } .ds-pc-head { display: flex; align-items: center; gap: 7px; } .ds-pc-num { font-family: 'Azeret Mono', monospace; font-size: 9px; color: #8b968b; } .ds-pc-chip { width: 6px; height: 6px; background: #d9b44a; border-radius: 1px; } .ds-pc-name { font-size: 12.5px; font-weight: 500; color: #e8e5d9; letter-spacing: -0.01em; } .ds-pc-src { margin: 6px 0 0 21px; font-family: 'Azeret Mono', monospace; font-size: 8px; letter-spacing: 0.06em; color: #8b968b; } .ds-cable { display: flex; align-items: center; margin: 9px 0 0 21px; } .ds-cable i { width: 7px; height: 7px; border: 1px solid; border-radius: 50%; } .ds-cable span { flex: 1; height: 1.4px; opacity: 0.4; } .ds-pc-ctl { display: flex; align-items: center; gap: 3px; margin: 9px 0 0 21px; } .ds-db { margin-left: auto; font-family: 'Azeret Mono', monospace; font-size: 8px; color: #8b968b; }"
+    },
+    {
+      "name": "Clip",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Outlined in the channel colour, 7% fill, take header, chalk waveform body.",
+      "html": "<div class=\"ds-clip\"><div class=\"ds-clip-head\"><span><b>T1</b> Bateria</span><span>−6.5</span></div><div class=\"ds-clip-body\"></div></div>",
+      "css": ".ds-clip { width: 240px; height: 92px; border: 1px solid rgba(217,180,74,0.56); background: rgba(217,180,74,0.07); border-radius: 2px; overflow: hidden; } .ds-clip-head { height: 16px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px; border-bottom: 1px solid rgba(217,180,74,0.18); font-family: 'Azeret Mono', monospace; font-size: 8.5px; color: #d9b44a; } .ds-clip-body { height: calc(100% - 16px); background: repeating-linear-gradient(90deg, rgba(217,180,74,0.55) 0 1px, transparent 1px 4px); mask-image: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 4px); }"
+    },
+    {
+      "name": "Meter",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Two horizontal bars with a −6 dB tick. Moss is signal-present.",
+      "html": "<div class=\"ds-meter\"><span><i style=\"width:62%\"></i></span><span><i style=\"width:44%\"></i></span></div>",
+      "css": ".ds-meter { display: flex; flex-direction: column; gap: 5px; width: 62px; } .ds-meter span { height: 3px; background: rgba(232,229,217,0.07); position: relative; display: block; } .ds-meter span::after { content: ''; position: absolute; left: 78%; top: -2px; bottom: -2px; width: 1px; background: rgba(232,229,217,0.22); } .ds-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: #7fa06a; display: block; }"
+    },
+    {
+      "name": "Select",
+      "kind": "input",
+      "refersTo": null,
+      "description": "Native select restyled to the board; 30px, 1px stroke.",
+      "html": "<select class=\"ds-select\"><option>htdemucs — 4 stems (padrão)</option></select>",
+      "css": ".ds-select { width: 100%; height: 30px; background: #1b241e; color: #e8e5d9; border: 1px solid rgba(232,229,217,0.28); border-radius: 1px; font-family: Archivo, sans-serif; font-size: 11px; padding: 0 8px; } .ds-select:focus-visible { outline: 1px dashed #b9c2b6; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Chalkboard Patch Bay",
+    "overview": "Linha is drawn the way an engineer chalks a signal path on the rehearsal-room board. The screen is a board, not a dashboard: a dark chalk-green ground, chalk-white type, and five chalk sticks that identify instruments. Nothing glows. Depth comes from tone and from the one-pixel rule, never from light.",
+    "keyCharacteristics": [
+      "Chalkboard green ground (#1b241e) with a faint overhead wash and half-visible grain.",
+      "Chalk-white type (#e8e5d9); a five-stick instrument palette; no second accent.",
+      "1px strokes, 0-2px radii, no drop shadows on working surfaces.",
+      "Measurement as ornament: tabular numerals, dB values, bar beats, take numbers.",
+      "One authored motion: the cable drawing jack to jack."
+    ],
+    "rules": [
+      { "name": "The One Stick Rule", "body": "A channel's colour identifies the channel and nothing else.", "section": "colors" },
+      { "name": "The No Glow Rule", "body": "Nothing emits light. Emphasis is weight, size and position.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "Every number that can change is set in Azeret Mono with tabular figures.", "section": "typography" },
+      { "name": "The Nine Rule", "body": "Labels never go below 9.5px and data never below 8.5px.", "section": "typography" },
+      { "name": "The Flat Board Rule", "body": "If a surface needs to feel above another, lighten it by one step.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep every working surface flat, one step lighter for state.",
+      "Do set every changing number in tabular mono, 8.5px or larger.",
+      "Do use the channel colour only for that channel's identity.",
+      "Do draw state as a line or a fill change, never as a glow.",
+      "Do name the real thing in Portuguese."
+    ],
+    "donts": [
+      "Don't add a second accent colour.",
+      "Don't round a corner past 2px, except the keeper pill on a take.",
+      "Don't use a drop shadow on the timeline, a clip, a channel or a button.",
+      "Don't put a number below 8.5px, or a label below 9.5px.",
+      "Don't colour text with a stick on a surface that is not that channel's row."
+    ]
+  }
+}

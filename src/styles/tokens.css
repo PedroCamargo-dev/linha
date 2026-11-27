@@ -1,0 +1,150 @@
+:root {
+  /* ground: chalkboard green, lit from above by the desk lamp */
+  --board: #1b241e;
+  --board-2: #212c24;
+  --board-3: #26312a;
+  --board-4: #2f3b32;
+
+  --chalk: #e8e5d9;
+  --chalk-2: #b9c2b6;
+  --chalk-3: #8b968b;
+
+  --line: rgba(232, 229, 217, 0.14);
+  --line-2: rgba(232, 229, 217, 0.28);
+  --line-3: rgba(232, 229, 217, 0.46);
+
+  --c1: #d9694f;
+  --c2: #d9b44a;
+  --c3: #7fa06a;
+  --c4: #6f96b5;
+  --c5: #b48fb0;
+  --c6: #c9c0a4;
+
+  --danger: #e0705a;
+  --ok: #7fa06a;
+
+  --patch: 208px;
+  --row: 112px;
+  --ruler: 38px;
+  --header: 60px;
+  --transport: 92px;
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--board);
+  color: var(--chalk);
+  font-family: 'Archivo', system-ui, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::selection {
+  background: rgba(232, 229, 217, 0.24);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 1px dashed var(--chalk-2);
+  outline-offset: 2px;
+}
+
+/* thin chalk scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border: 3px solid var(--board);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--line-3);
+}
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 14px;
+  cursor: ew-resize;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 1px;
+  background: var(--line-2);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 5px;
+  height: 11px;
+  margin-top: -5px;
+  background: var(--chalk-2);
+  border: 0;
+}
+input[type='range']:hover::-webkit-slider-thumb {
+  background: var(--chalk);
+}
+input[type='range']::-moz-range-track {
+  height: 1px;
+  background: var(--line-2);
+}
+input[type='range']::-moz-range-thumb {
+  width: 5px;
+  height: 11px;
+  border: 0;
+  border-radius: 0;
+  background: var(--chalk-2);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.mono {
+  font-family: 'Azeret Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.caps {
+  font-family: 'Archivo Narrow', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--chalk-3);
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
