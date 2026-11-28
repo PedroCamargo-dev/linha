@@ -1990,3 +1990,23 @@
 .edithint {
   flex-wrap: wrap;
 }
+
+.helpfooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.helpfooter .btn {
+  height: 24px;
+  font-size: 9px;
+}
+.helpver {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+  margin-left: auto;
+}

@@ -185,6 +185,79 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
   return { path: res.filePath, files: written.size }
 })
 
+/* -------------------------------------------------------------- settings */
+
+const DEFAULT_KEYMAP = {
+  play: 'space',
+  record: 'r',
+  loop: 'l',
+  metronome: 'k',
+  newTrack: 't',
+  split: 's',
+  duplicate: 'd',
+  marker: 'm',
+  punch: 'p',
+  punchIn: '[',
+  punchOut: ']',
+  save: 'ctrl+s',
+  open: 'ctrl+o',
+  undo: 'ctrl+z',
+  redo: 'ctrl+shift+z',
+  remove: 'delete',
+  zoomIn: '=',
+  zoomOut: '-',
+  goStart: 'home',
+}
+
+const DEFAULT_THEME = {
+  board: '#1b241e',
+  'board-2': '#212c24',
+  chalk: '#e8e5d9',
+  'chalk-2': '#b9c2b6',
+  'chalk-3': '#8b968b',
+  c1: '#dd6f55',
+  c2: '#d9b44a',
+  c3: '#7fa06a',
+  c4: '#6f96b5',
+  c5: '#b48fb0',
+}
+
+function settingsDir() {
+  return path.join(app.getPath('userData'), 'settings')
+}
+
+async function readOrCreate(file, fallback) {
+  const dir = settingsDir()
+  await fs.mkdir(dir, { recursive: true })
+  const target = path.join(dir, file)
+  try {
+    const raw = await fs.readFile(target, 'utf8')
+    return JSON.parse(raw)
+  } catch {
+    await fs.writeFile(target, JSON.stringify(fallback, null, 2), 'utf8')
+    return fallback
+  }
+}
+
+ipcMain.handle('settings:load', async () => {
+  const keymap = await readOrCreate('keymap.json', DEFAULT_KEYMAP)
+  const theme = await readOrCreate('theme.json', DEFAULT_THEME)
+  return { keymap: { ...DEFAULT_KEYMAP, ...keymap }, theme }
+})
+
+ipcMain.handle('settings:openFolder', async () => {
+  const dir = settingsDir()
+  await fs.mkdir(dir, { recursive: true })
+  shell.openPath(dir)
+  return dir
+})
+
+ipcMain.handle('settings:reload', async () => {
+  const keymap = await readOrCreate('keymap.json', DEFAULT_KEYMAP)
+  const theme = await readOrCreate('theme.json', DEFAULT_THEME)
+  return { keymap: { ...DEFAULT_KEYMAP, ...keymap }, theme }
+})
+
 /* --------------------------------------------------------------- scripts */
 
 function scriptsDir() {

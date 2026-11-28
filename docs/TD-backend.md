@@ -239,6 +239,16 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F13 — Atalhos e temas — **implementado (arquivos JSON)**
+
+`userData/settings/keymap.json` mapeia ação → tecla; `theme.json` mapeia nome de variável →
+valor CSS. O app cria os dois com os padrões, carrega no boot e aplica o tema como custom
+properties no `:root`. O painel de atalhos renderiza as teclas efetivas. Medido: editar
+`split: "j"` e reiniciar o processo → `j` divide, `s` não faz nada; `c1` trocado para
+`#22cc88` aparece no CSS computado depois do reinício.
+
+Falta: um editor gráfico de atalhos (hoje é arquivo) e validação de conflito entre teclas.
+
 ### F12 — Loop recording — **implementado (take por passada)**
 
 Com `loop.enabled`, gravar entra em modo loop: o transporte começa no `loop.start`, a

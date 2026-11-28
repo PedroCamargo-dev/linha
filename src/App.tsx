@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Engine, type Capture } from './audio/engine'
 import { computePeaks, putPeaks } from './audio/peaks'
 import { buildDemo } from './audio/demo'
@@ -27,6 +27,7 @@ import type {
   Track,
 } from './types'
 import { encodeWav } from './lib/wav'
+import { ACTION_LABELS, DEFAULT_KEYMAP, keyId, normalizeBinding, prettyBinding } from './lib/keymap'
 
 export default function App() {
   const engineRef = useRef<Engine | null>(null)
@@ -75,6 +76,8 @@ export default function App() {
   const [scriptLog, setScriptLog] = useState<string[]>([])
   const [scriptsOpen, setScriptsOpen] = useState(false)
   const [sendsFor, setSendsFor] = useState<string | null>(null)
+  const [keymap, setKeymap] = useState<Record<string, string>>(DEFAULT_KEYMAP)
+  const [settingsAt, setSettingsAt] = useState(0)
   const [autoTrack, setAutoTrack] = useState<string | null>(null)
   const [autoParam, setAutoParam] = useState<'volume' | 'pan'>('volume')
   const punchTimer = useRef<number | null>(null)
@@ -1268,10 +1271,32 @@ export default function App() {
     return () => window.clearInterval(id)
   }, [buildPayload, dirty, sessionPath])
 
+  const applyTheme = useCallback((theme: Record<string, string>) => {
+    const root = document.documentElement
+    for (const [rawKey, value] of Object.entries(theme)) {
+      if (typeof value !== 'string' || !value.trim()) continue
+      const name = rawKey.startsWith('--') ? rawKey : `--${rawKey}`
+      if (!/^--[a-z0-9-]+$/i.test(name)) continue
+      root.style.setProperty(name, value.trim())
+    }
+  }, [])
+
+  const loadSettings = useCallback(async () => {
+    if (!window.linha) return
+    const cfg = await window.linha.settings.reload()
+    setKeymap({ ...DEFAULT_KEYMAP, ...cfg.keymap })
+    applyTheme(cfg.theme)
+    setSettingsAt((n) => n + 1)
+  }, [applyTheme])
+
   useEffect(() => {
     if (!window.linha) return
     void window.linha.recovery.check().then(setRecoverable)
-  }, [])
+    void window.linha.settings.load().then((cfg) => {
+      setKeymap({ ...DEFAULT_KEYMAP, ...cfg.keymap })
+      applyTheme(cfg.theme)
+    })
+  }, [applyTheme])
 
   /* --------------------------------------------------------------- groups */
 
@@ -1723,116 +1748,112 @@ export default function App() {
 
   /* -------------------------------------------------------------- keyboard */
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement
-      if (el && /input|textarea|select/i.test(el.tagName)) return
-      if (el?.isContentEditable) return
-
-      switch (e.code) {
-        case 'Space':
-          e.preventDefault()
+  const runAction = useCallback(
+    (action: string) => {
+      switch (action) {
+        case 'play':
           void togglePlay()
           break
-        case 'KeyR':
-          e.preventDefault()
+        case 'record':
           void toggleRecord()
           break
-        case 'KeyL':
+        case 'loop':
           commit((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))
           break
-        case 'KeyK':
+        case 'metronome':
           setMetro((m) => {
             engine.setMetronome(!m)
             return !m
           })
           break
-        case 'KeyT':
+        case 'newTrack':
           addTrack()
           break
-        case 'KeyZ':
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault()
-            if (e.shiftKey) redo()
-            else undo()
-          }
+        case 'split':
+          splitAtPlayhead()
           break
-        case 'KeyY':
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault()
-            redo()
-          }
-          break
-        case 'KeyS':
-          e.preventDefault()
-          if (e.ctrlKey || e.metaKey) void saveSession(e.shiftKey)
-          else splitAtPlayhead()
-          break
-        case 'KeyO':
-          if (e.ctrlKey || e.metaKey) {
-            e.preventDefault()
-            void openSession()
-          }
-          break
-        case 'KeyD':
-          e.preventDefault()
+        case 'duplicate':
           duplicateTrack()
           break
-        case 'KeyM':
-          e.preventDefault()
+        case 'marker':
           addMarker()
           break
-        case 'KeyP':
-          e.preventDefault()
+        case 'punch':
           patchPunch({ enabled: !projectRef.current.punch.enabled })
           break
-        case 'BracketLeft':
-          e.preventDefault()
+        case 'punchIn':
           setPunchIn()
           break
-        case 'BracketRight':
-          e.preventDefault()
+        case 'punchOut':
           setPunchOut()
           break
-        case 'Home':
-          stopAll()
+        case 'save':
+          void saveSession(false)
           break
-        case 'Delete':
-        case 'Backspace':
+        case 'open':
+          void openSession()
+          break
+        case 'undo':
+          undo()
+          break
+        case 'redo':
+          redo()
+          break
+        case 'remove':
           deleteSelected()
           break
-        case 'Equal':
-        case 'NumpadAdd':
+        case 'zoomIn':
           setPps((v) => clamp(v * 1.25, 8, 180))
           break
-        case 'Minus':
-        case 'NumpadSubtract':
+        case 'zoomOut':
           setPps((v) => clamp(v / 1.25, 8, 180))
+          break
+        case 'goStart':
+          stopAll()
           break
         default:
           break
       }
+    },
+    [
+      addMarker,
+      addTrack,
+      commit,
+      deleteSelected,
+      duplicateTrack,
+      engine,
+      openSession,
+      patchPunch,
+      redo,
+      saveSession,
+      setPunchIn,
+      setPunchOut,
+      splitAtPlayhead,
+      stopAll,
+      togglePlay,
+      toggleRecord,
+      undo,
+    ],
+  )
+
+  useEffect(() => {
+    const bindings = new Map<string, string>()
+    for (const [action, raw] of Object.entries(keymap)) {
+      bindings.set(normalizeBinding(raw), action)
     }
+
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null
+      if (el && (/input|textarea|select/i.test(el.tagName) || el.isContentEditable)) return
+      const action = bindings.get(keyId(e))
+      if (!action) return
+      e.preventDefault()
+      runAction(action)
+    }
+
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [
-    addMarker,
-    addTrack,
-    deleteSelected,
-    duplicateTrack,
-    engine,
-    openSession,
-    patchPunch,
-    redo,
-    saveSession,
-    splitAtPlayhead,
-    stopAll,
-    setPunchIn,
-    setPunchOut,
-    togglePlay,
-    toggleRecord,
-    undo,
-  ])
+  }, [keymap, runAction])
 
   /* ------------------------------------------------------------------ wheel */
 
@@ -2302,35 +2323,22 @@ export default function App() {
           <div className="help" role="dialog" aria-label="Atalhos de teclado">
             <h4>atalhos</h4>
             <dl>
-              <dt>espaço</dt>
-              <dd>tocar / pausar</dd>
-              <dt>R</dt>
-              <dd>gravar no canal armado</dd>
-              <dt>L</dt>
-              <dd>ligar o loop</dd>
-              <dt>K</dt>
-              <dd>metrônomo</dd>
-              <dt>T</dt>
-              <dd>novo canal</dd>
-              <dt>S</dt>
-              <dd>dividir o clipe no playhead</dd>
-              <dt>D</dt>
-              <dd>duplicar o canal</dd>
-              <dt>Ctrl Z</dt>
-              <dd>desfazer</dd>
-              <dt>Ctrl ⇧ Z</dt>
-              <dd>refazer</dd>
-              <dt>clique direito</dt>
-              <dd>em Exportar: um WAV por canal</dd>
-              <dt>home</dt>
-              <dd>voltar ao início</dd>
-              <dt>del</dt>
-              <dd>apagar o clipe selecionado</dd>
-              <dt>+ −</dt>
-              <dd>zoom horizontal</dd>
-              <dt>shift + arrastar</dt>
-              <dd>marcar o trecho do loop</dd>
+              {Object.keys(ACTION_LABELS).map((action) => (
+                <Fragment key={action}>
+                  <dt>{prettyBinding(keymap[action] ?? '')}</dt>
+                  <dd>{ACTION_LABELS[action]}</dd>
+                </Fragment>
+              ))}
             </dl>
+            <div className="helpfooter">
+              <button className="btn ghost" onClick={() => void loadSettings()}>
+                Recarregar
+              </button>
+              <button className="btn ghost" onClick={() => void window.linha?.settings.openFolder()}>
+                Pasta de temas e atalhos
+              </button>
+              <span className="helpver">{settingsAt > 0 ? 'recarregado' : ''}</span>
+            </div>
           </div>
         </>
       )}

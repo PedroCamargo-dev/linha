@@ -192,6 +192,11 @@ declare global {
         opts?: { path?: string },
       ) => Promise<{ path: string; files: number } | null>
       openSession: (opts?: { path?: string }) => Promise<SessionFile | null>
+      settings: {
+        load: () => Promise<{ keymap: Record<string, string>; theme: Record<string, string> }>
+        reload: () => Promise<{ keymap: Record<string, string>; theme: Record<string, string> }>
+        openFolder: () => Promise<string>
+      }
       scripts: {
         list: () => Promise<string[]>
         read: (name: string) => Promise<string>
