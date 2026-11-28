@@ -24,7 +24,8 @@ jobs:
       - name: Install system dependencies for RPM/DEB
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm fakeroot dpkg
+          sudo apt-get install -y rpm fakeroot dpkg ruby
+          which rpmbuild && rpmbuild --version || echo "rpmbuild not found"
 
       - name: Install dependencies
         run: npm ci

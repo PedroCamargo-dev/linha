@@ -1,7 +1,7 @@
 {
   "name": "linha",
   "productName": "Linha",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DAW livre: separe stems com Demucs e toque por cima.",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
