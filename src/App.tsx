@@ -141,6 +141,7 @@ export default function App() {
   const [lufsTarget, setLufsTarget] = useState<'off' | '-14' | '-16' | '-23'>('off')
   const [settingsAt, setSettingsAt] = useState(0)
   /** which action is waiting for a key press in the shortcuts editor */
+  const [settingsScope, setSettingsScope] = useState<'global' | 'project'>('global')
   const [capture, setCapture] = useState<string | null>(null)
   const [captureError, setCaptureError] = useState<string | null>(null)
   const [autoTrack, setAutoTrack] = useState<string | null>(null)
@@ -1237,6 +1238,16 @@ export default function App() {
     [buildPayload, say, saving, sessionPath],
   )
 
+  const applyTheme = useCallback((theme: Record<string, string>) => {
+    const root = document.documentElement
+    for (const [rawKey, value] of Object.entries(theme)) {
+      if (typeof value !== 'string' || !value.trim()) continue
+      const name = rawKey.startsWith('--') ? rawKey : `--${rawKey}`
+      if (!/^--[a-z0-9-]+$/i.test(name)) continue
+      root.style.setProperty(name, value.trim())
+    }
+  }, [])
+
   const applySessionFile = useCallback(
     async (res: NonNullable<Awaited<ReturnType<NonNullable<typeof window.linha>['openSession']>>>) => {
     try {
@@ -1361,6 +1372,12 @@ export default function App() {
       setSelectedClip(null)
       setDirty(false)
       setSessionPath(res.path)
+      const cfg = await window.linha?.settings.loadFor(res.path)
+      if (cfg) {
+        setKeymap({ ...DEFAULT_KEYMAP, ...cfg.keymap })
+        applyTheme(cfg.theme)
+        setSettingsScope(cfg.scope)
+      }
       say(`${tracks.length} canais carregados de ${res.path.split('/').pop()}`)
       return true
     } catch (err) {
@@ -1368,7 +1385,7 @@ export default function App() {
       return false
     }
     },
-    [engine, say],
+    [applyTheme, engine, say],
   )
 
   const openSession = useCallback(
@@ -1468,16 +1485,6 @@ export default function App() {
     return () => window.clearInterval(id)
   }, [buildPayload, dirty, sessionPath])
 
-  const applyTheme = useCallback((theme: Record<string, string>) => {
-    const root = document.documentElement
-    for (const [rawKey, value] of Object.entries(theme)) {
-      if (typeof value !== 'string' || !value.trim()) continue
-      const name = rawKey.startsWith('--') ? rawKey : `--${rawKey}`
-      if (!/^--[a-z0-9-]+$/i.test(name)) continue
-      root.style.setProperty(name, value.trim())
-    }
-  }, [])
-
   const loadSettings = useCallback(async () => {
     if (!window.linha) return
     const cfg = await window.linha.settings.reload()
@@ -1490,9 +1497,12 @@ export default function App() {
     setCapture(null)
     setCaptureError(null)
     setKeymap({ ...DEFAULT_KEYMAP })
-    await window.linha?.settings.saveKeymap(DEFAULT_KEYMAP)
-    say('Atalhos de fábrica restaurados.')
-  }, [say])
+    await window.linha?.settings.saveKeymap(
+      DEFAULT_KEYMAP,
+      settingsScope === 'project' ? sessionPath ?? undefined : undefined,
+    )
+    say(settingsScope === 'project' ? 'Atalhos de fábrica neste projeto.' : 'Atalhos de fábrica restaurados.')
+  }, [say, sessionPath, settingsScope])
 
   useEffect(() => {
     if (!capture) return
@@ -1516,12 +1526,12 @@ export default function App() {
       setKeymap(res.keymap)
       setCapture(null)
       setCaptureError(null)
-      void window.linha?.settings.saveKeymap(res.keymap)
+      void window.linha?.settings.saveKeymap(res.keymap, settingsScope === 'project' ? sessionPath ?? undefined : undefined)
       say(`${prettyBinding(binding)} → ${ACTION_LABELS[capture] ?? capture}`)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [capture, keymap, say])
+  }, [capture, keymap, say, sessionPath, settingsScope])
 
   useEffect(() => {
     if (!window.linha) return
@@ -3689,6 +3699,24 @@ export default function App() {
             </div>
             {captureError && <p className="keyerr">{captureError}</p>}
             <div className="helpfooter">
+              <label className="scopetoggle" title={sessionPath ? 'Gravar os atalhos no perfil deste projeto' : 'Salve a sessão para ter um perfil do projeto'}>
+                <input
+                  type="checkbox"
+                  checked={settingsScope === 'project'}
+                  disabled={!sessionPath}
+                  onChange={async (e) => {
+                    const wantProject = e.target.checked
+                    if (wantProject && sessionPath) {
+                      const res = await window.linha?.settings.saveFor(sessionPath, { keymap })
+                      setSettingsScope(res?.ok ? 'project' : 'global')
+                      say(res?.ok ? 'Atalhos agora são deste projeto.' : res?.error ?? 'Sem perfil de projeto.', !res?.ok)
+                    } else {
+                      setSettingsScope('global')
+                    }
+                  }}
+                />
+                neste projeto
+              </label>
               <button className="btn ghost" onClick={() => void loadSettings()}>
                 Recarregar
               </button>

@@ -257,10 +257,63 @@ async function readOrCreate(file, fallback) {
   }
 }
 
+function profileDirFor(sessionPath) {
+  const base = path.basename(sessionPath).replace(/\.linha$/i, '')
+  return path.join(path.dirname(sessionPath), `${base}.profile`)
+}
+
+async function readJsonOr(file, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+
+async function writeJson(file, value) {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.tmp`
+  await fs.writeFile(tmp, JSON.stringify(value, null, 2), 'utf8')
+  await fs.rename(tmp, file)
+}
+
 ipcMain.handle('settings:load', async () => {
   const keymap = await readOrCreate('keymap.json', DEFAULT_KEYMAP)
   const theme = await readOrCreate('theme.json', DEFAULT_THEME)
-  return { keymap: { ...DEFAULT_KEYMAP, ...keymap }, theme }
+  return { keymap: { ...DEFAULT_KEYMAP, ...keymap }, theme, scope: 'global' }
+})
+
+/**
+ * Settings for one session: a `<name>.profile/` folder beside the .linha file.
+ * A project profile wins over the user's global settings, so a song can bring
+ * its own shortcuts and palette.
+ */
+ipcMain.handle('settings:loadFor', async (_e, sessionPath) => {
+  const globalKeymap = { ...DEFAULT_KEYMAP, ...(await readOrCreate('keymap.json', DEFAULT_KEYMAP)) }
+  const globalTheme = await readOrCreate('theme.json', DEFAULT_THEME)
+  if (!sessionPath) return { keymap: globalKeymap, theme: globalTheme, scope: 'global' }
+  try {
+    const dir = profileDirFor(sessionPath)
+    const keymap = await readJsonOr(path.join(dir, 'keymap.json'), null)
+    const theme = await readJsonOr(path.join(dir, 'theme.json'), null)
+    if (!keymap && !theme) return { keymap: globalKeymap, theme: globalTheme, scope: 'global' }
+    return {
+      keymap: { ...globalKeymap, ...(keymap || {}) },
+      theme: theme ? { ...globalTheme, ...theme } : globalTheme,
+      scope: 'project',
+      dir,
+    }
+  } catch {
+    return { keymap: globalKeymap, theme: globalTheme, scope: 'global' }
+  }
+})
+
+ipcMain.handle('settings:saveFor', async (_e, sessionPath, payload) => {
+  if (!sessionPath) return { ok: false, error: 'salve a sessão antes de ter um perfil' }
+  const dir = profileDirFor(sessionPath)
+  if (payload.keymap) await writeJson(path.join(dir, 'keymap.json'), payload.keymap)
+  if (payload.theme) await writeJson(path.join(dir, 'theme.json'), payload.theme)
+  return { ok: true, dir }
 })
 
 ipcMain.handle('settings:openFolder', async () => {
@@ -270,7 +323,11 @@ ipcMain.handle('settings:openFolder', async () => {
   return dir
 })
 
-ipcMain.handle('settings:saveKeymap', async (_e, keymap) => {
+ipcMain.handle('settings:saveKeymap', async (_e, keymap, sessionPath) => {
+  if (sessionPath) {
+    await writeJson(path.join(profileDirFor(sessionPath), 'keymap.json'), keymap)
+    return keymap
+  }
   const dir = settingsDir()
   await fs.mkdir(dir, { recursive: true })
   const target = path.join(dir, 'keymap.json')

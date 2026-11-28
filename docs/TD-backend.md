@@ -239,6 +239,23 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F30 — Perfil de atalhos/tema por projeto — **implementado**
+
+Uma sessão pode trazer o seu próprio `keymap.json`/`theme.json` numa pasta irmã
+`<nome>.profile/`. `settings:loadFor(path)` devolve o global com o perfil por cima e diz de
+onde veio (`scope: 'project'`), `settings:saveFor(path, {keymap, theme})` grava no perfil
+(atomicamente), e `settings:saveKeymap(keymap, sessionPath)` escreve no perfil quando o
+usuário marca "neste projeto". `applySessionFile` passou a carregar o perfil ao abrir.
+
+Medido: sessão A com "dividir" em **J**, sessão B com "dividir" em **U** (arquivos
+`/tmp/projA.profile/keymap.json` e `/tmp/projB.profile/keymap.json`). Reabrindo A, o painel
+mostra J e **J divide o clipe (1 → 2)** enquanto U não faz nada; reabrindo B, mostra U, J não
+faz nada e **U divide (1 → 2)**. O `keymap.json` global continuou com `"split": "s"` em todo o
+processo.
+
+Falta: botão para apagar o perfil do projeto, exportar/importar perfis e perfil de tema na
+mesma caixa de diálogo.
+
 ### F29 — Dither com noise shaping — **implementado**
 
 `WavDither` ganhou `shaped`: o mesmo TPDF de 1 LSB, mas o erro total do quantizador

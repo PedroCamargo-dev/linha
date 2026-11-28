@@ -307,7 +307,17 @@ declare global {
       settings: {
         load: () => Promise<{ keymap: Record<string, string>; theme: Record<string, string> }>
         reload: () => Promise<{ keymap: Record<string, string>; theme: Record<string, string> }>
-        saveKeymap: (keymap: Record<string, string>) => Promise<Record<string, string>>
+        saveKeymap: (keymap: Record<string, string>, sessionPath?: string) => Promise<Record<string, string>>
+        loadFor: (sessionPath?: string) => Promise<{
+          keymap: Record<string, string>
+          theme: Record<string, string>
+          scope: 'global' | 'project'
+          dir?: string
+        }>
+        saveFor: (
+          sessionPath: string,
+          payload: { keymap?: Record<string, string>; theme?: Record<string, string> },
+        ) => Promise<{ ok: boolean; dir?: string; error?: string }>
         openFolder: () => Promise<string>
       }
       scripts: {

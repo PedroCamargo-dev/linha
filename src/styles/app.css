@@ -2588,3 +2588,19 @@
   color: var(--danger);
   max-width: 160px;
 }
+
+.scopetoggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+  cursor: pointer;
+}
+.scopetoggle input {
+  accent-color: var(--c2);
+}
+.scopetoggle input:disabled + * {
+  opacity: 0.5;
+}

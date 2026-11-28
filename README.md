@@ -286,6 +286,14 @@ editar o arquivo e criar um conflito, o painel avisa qual tecla está duplicada.
 O tema vale para o app inteiro (`--board`, `--chalk`, `--c1`…`--c5`, `--line`, `--danger`) e é
 aplicado como custom property no `:root`.
 
+### Perfil por projeto
+
+Com uma sessão salva, o painel ganha **"neste projeto"**: ligado, as mudanças de atalho vão
+para `<sessão>.profile/keymap.json` (e o tema para `theme.json` ao lado), em vez de irem para
+`~/.config/Linha/settings/`. Ao abrir a sessão, o perfil do projeto é lido antes do global —
+dois projetos podem ter a mesma tecla em ações diferentes. Desligar a caixa volta a gravar no
+global, mas não apaga o perfil que já está na pasta.
+
 ## Scripts
 
 Arquivos `.js` em `~/.config/Linha/scripts` rodam com a API `linha.*`: `tracks()`, `setGain`,
