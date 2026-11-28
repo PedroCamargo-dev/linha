@@ -182,6 +182,61 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
   return { path: res.filePath, files: written.size }
 })
 
+/* --------------------------------------------------------------- scripts */
+
+function scriptsDir() {
+  return path.join(app.getPath('userData'), 'scripts')
+}
+
+ipcMain.handle('scripts:list', async () => {
+  const dir = scriptsDir()
+  await fs.mkdir(dir, { recursive: true })
+  try {
+    const names = await fs.readdir(dir)
+    return names.filter((f) => f.endsWith('.js')).sort()
+  } catch {
+    return []
+  }
+})
+
+ipcMain.handle('scripts:read', async (_e, name) => {
+  const safe = path.basename(String(name))
+  return fs.readFile(path.join(scriptsDir(), safe), 'utf8')
+})
+
+ipcMain.handle('scripts:openFolder', async () => {
+  const dir = scriptsDir()
+  await fs.mkdir(dir, { recursive: true })
+  shell.openPath(dir)
+  return dir
+})
+
+ipcMain.handle('scripts:writeSample', async () => {
+  const dir = scriptsDir()
+  await fs.mkdir(dir, { recursive: true })
+  const file = path.join(dir, 'exemplo.js')
+  try {
+    await fs.access(file)
+    return { created: false }
+  } catch {
+    /* create it */
+  }
+  await fs.writeFile(
+    file,
+    `// Um script do Linha roda em JS com acesso à sessão.
+// Ctrl+Enter não existe: escolha o script no painel e clique em Rodar.
+const t = linha.tracks()
+linha.log(t.length + ' canais na sessão')
+for (const track of t) {
+  if (/bateria/i.test(track.name)) linha.setGain(track.id, 0.7)
+}
+linha.addMarker('marcado pelo script')
+`,
+    'utf8',
+  )
+  return { created: true }
+})
+
 /* -------------------------------------------------------------- recovery
  *
  * Autosave never touches the user's file: it writes a hidden copy under

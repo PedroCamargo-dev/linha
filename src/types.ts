@@ -156,6 +156,12 @@ declare global {
         opts?: { path?: string },
       ) => Promise<{ path: string; files: number } | null>
       openSession: (opts?: { path?: string }) => Promise<SessionFile | null>
+      scripts: {
+        list: () => Promise<string[]>
+        read: (name: string) => Promise<string>
+        openFolder: () => Promise<string>
+        writeSample: () => Promise<{ created: boolean }>
+      }
       recovery: {
         save: (
           payload: SessionPayload,

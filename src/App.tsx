@@ -62,6 +62,9 @@ export default function App() {
   const [installing, setInstalling] = useState(false)
   const [recoverable, setRecoverable] = useState<{ name: string; tracks: number; savedAt: number } | null>(null)
   const [recovering, setRecovering] = useState(false)
+  const [scripts, setScripts] = useState<string[]>([])
+  const [scriptLog, setScriptLog] = useState<string[]>([])
+  const [scriptsOpen, setScriptsOpen] = useState(false)
   const [installLog, setInstallLog] = useState('')
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -1160,6 +1163,21 @@ export default function App() {
 
   /* -------------------------------------------------------------- markers */
 
+  const addMarkerAt = useCallback(
+    (time: number, name?: string) => {
+      const at = time
+      commit((p) => ({
+        ...p,
+        markers: [
+          ...p.markers,
+          { id: uid('mk'), time: at, name: name ?? `Marcador ${p.markers.length + 1}` },
+        ].sort((a, b) => a.time - b.time),
+      }))
+      say('Marcador criado.')
+    },
+    [commit, say],
+  )
+
   const addMarker = useCallback(
     (time?: number) => {
       const at = time && time > 0 ? time : engine.getPosition()
@@ -1191,6 +1209,78 @@ export default function App() {
     },
     [commit],
   )
+
+  /* -------------------------------------------------------------- scripts */
+
+  const refreshScripts = useCallback(async () => {
+    if (!window.linha) return
+    const list = await window.linha.scripts.list()
+    setScripts(list)
+    if (!list.length) await window.linha.scripts.writeSample().then(refreshScripts)
+  }, [])
+
+  const runScript = useCallback(
+    async (name: string) => {
+      if (!window.linha) return
+      const code = await window.linha.scripts.read(name)
+      const log: string[] = []
+      const api = {
+        log: (...args: unknown[]) => {
+          log.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '))
+          setScriptLog([...log])
+        },
+        tracks: () =>
+          projectRef.current.tracks.map((t) => ({
+            id: t.id,
+            name: t.name,
+            volume: t.volume,
+            pan: t.pan,
+            mute: t.mute,
+            solo: t.solo,
+            group: t.group ?? null,
+            clips: t.clips.length,
+          })),
+        groups: () => projectRef.current.groups,
+        markers: () => projectRef.current.markers,
+        setGain: (id: string, v: number) =>
+          commit((p) => ({
+            ...p,
+            tracks: p.tracks.map((t) => (t.id === id ? { ...t, volume: Math.max(0, Math.min(1.2, v)) } : t)),
+          })),
+        setPan: (id: string, v: number) =>
+          commit((p) => ({
+            ...p,
+            tracks: p.tracks.map((t) => (t.id === id ? { ...t, pan: Math.max(-1, Math.min(1, v)) } : t)),
+          })),
+        setMute: (id: string, v: boolean) =>
+          commit((p) => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? { ...t, mute: !!v } : t)) })),
+        setSolo: (id: string, v: boolean) =>
+          commit((p) => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? { ...t, solo: !!v } : t)) })),
+        rename: (id: string, name2: string) =>
+          commit((p) => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? { ...t, name: name2 } : t)) })),
+        addMarker: (name2: string) => addMarkerAt(engine.getPosition(), name2),
+        setBpm: (v: number) => commit((p) => ({ ...p, bpm: Math.max(30, Math.min(300, v)) })),
+        position: () => engine.getPosition(),
+        seek: (t: number) => engine.setPosition(t),
+      }
+      try {
+        // eslint-disable-next-line no-new-func
+        const fn = new Function('linha', `"use strict";\n${code}`)
+        await fn(api)
+        if (!log.length) log.push('script executado sem saída')
+        setScriptLog(log)
+        say(`Script ${name} rodou.`)
+      } catch (err) {
+        setScriptLog([...log, `erro: ${(err as Error).message}`])
+        say(`Script falhou: ${(err as Error).message}`, true)
+      }
+    },
+    [addMarker, commit, engine, say],
+  )
+
+  useEffect(() => {
+    void refreshScripts()
+  }, [refreshScripts])
 
   /* --------------------------------------------------------------- editing */
 
@@ -1540,6 +1630,17 @@ export default function App() {
         <div className="actions">
           <button
             className="btn ghost"
+            onClick={() => {
+              setScriptsOpen((v) => !v)
+              void refreshScripts()
+            }}
+            title="Scripts do usuário"
+            aria-expanded={scriptsOpen}
+          >
+            Scripts
+          </button>
+          <button
+            className="btn ghost"
             onClick={() => setHelpOpen((v) => !v)}
             title="Atalhos de teclado"
             aria-label="Atalhos de teclado"
@@ -1806,6 +1907,41 @@ export default function App() {
         className="sr"
         onChange={onFileInput}
       />
+
+      {scriptsOpen && (
+        <>
+          <div className="help-backdrop" onPointerDown={() => setScriptsOpen(false)} />
+          <div className="help scripts" role="dialog" aria-label="Scripts">
+            <h4>scripts</h4>
+            <p className="scriptnote">
+              Arquivos <code>.js</code> em <code>~/.config/Linha/scripts</code> com acesso a{' '}
+              <code>linha.tracks()</code>, <code>setGain</code>, <code>addMarker</code>.
+            </p>
+            <div className="scriptlist">
+              {scripts.length === 0 && <span className="scriptnone">nenhum script ainda</span>}
+              {scripts.map((s) => (
+                <div key={s} className="scriptrow">
+                  <span>{s}</span>
+                  <button className="btn" onClick={() => void runScript(s)}>
+                    Rodar
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="scriptbtns">
+              <button className="btn ghost" onClick={() => void window.linha?.scripts.openFolder()}>
+                Abrir pasta
+              </button>
+              <button className="btn ghost" onClick={() => void refreshScripts()}>
+                Atualizar
+              </button>
+            </div>
+            {scriptLog.length > 0 && (
+              <pre className="scriptlog">{scriptLog.join('\n')}</pre>
+            )}
+          </div>
+        </>
+      )}
 
       {helpOpen && (
         <>
