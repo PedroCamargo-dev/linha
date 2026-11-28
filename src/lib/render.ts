@@ -18,8 +18,10 @@ export type RenderRequest = {
   project: Project
   buffers: Map<string, AudioBuffer>
   sampleRate: number
-  /** musical length to render, in seconds */
+  /** musical length to render, in seconds (ignored when `range` is set) */
   duration: number
+  /** render only this window of the timeline */
+  range?: { from: number; to: number }
   /** extra audio after the last bar, for reverbs and note tails */
   tail?: number
   scope?: RenderScope
@@ -37,17 +39,19 @@ function applyAutomation(
   param: AudioParam,
   points: Array<{ time: number; value: number; curve: 'linear' | 'hold' }>,
   fallback: number,
+  from = 0,
 ) {
   if (!points.length) {
     param.value = fallback
     return
   }
   const sorted = [...points].sort((a, b) => a.time - b.time)
-  param.setValueAtTime(envelopeValueAt(sorted, 0), 0)
+  param.setValueAtTime(envelopeValueAt(sorted, from), 0)
   for (const p of sorted) {
-    if (p.time <= 0) continue
-    if (p.curve === 'hold') param.setValueAtTime(p.value, p.time)
-    else param.linearRampToValueAtTime(p.value, p.time)
+    if (p.time <= from) continue
+    const at = p.time - from
+    if (p.curve === 'hold') param.setValueAtTime(p.value, at)
+    else param.linearRampToValueAtTime(p.value, at)
   }
 }
 
@@ -61,7 +65,9 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
   const { project, buffers, sampleRate } = req
   const scope = req.scope ?? { type: 'mix' }
   const tail = req.tail ?? 0.1
-  const seconds = Math.max(0.01, req.duration + tail)
+  const from = Math.max(0, req.range?.from ?? 0)
+  const to = req.range ? Math.max(from, req.range.to) : Math.max(0.01, req.duration)
+  const seconds = Math.max(0.01, to - from + tail)
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate)
   // the insert compressor lives in a worklet, both live and offline
   await ensureSidechainModule(ctx)
@@ -107,8 +113,8 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
 
     const volEnv = track.automation?.find((e) => e.param === 'volume')
     const panEnv = track.automation?.find((e) => e.param === 'pan')
-    applyAutomation(input.gain, volEnv?.points ?? [], track.volume)
-    applyAutomation(pan.pan, panEnv?.points ?? [], track.pan)
+    applyAutomation(input.gain, volEnv?.points ?? [], track.volume, from)
+    applyAutomation(pan.pan, panEnv?.points ?? [], track.pan, from)
 
     chains.set(track.id, { pre, gate, input, comp, pan })
     rendered.push(track)
@@ -154,18 +160,18 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
         for (const note of clip.notes ?? []) {
           const start = clip.start + note.start
           const stop = start + note.duration
-          const from = Math.max(start, slice.from)
-          const to = Math.min(stop, slice.to)
-          if (to - from <= 0.005) continue
+          const noteFrom = Math.max(start, slice.from, from)
+          const noteTo = Math.min(stop, slice.to, to)
+          if (noteTo - noteFrom <= 0.005) continue
           const gainCurve = ccGainCurve({
             cc: clip.cc,
             clipStart: clip.start,
             noteRelStart: note.start,
             noteDuration: note.duration,
-            timelineFrom: 0,
+            timelineFrom: from,
             ctxAt: 0,
           })
-          scheduleNote(ctx, chain.pre, inst, note.pitch, from, to - from, note.velocity, {
+          scheduleNote(ctx, chain.pre, inst, note.pitch, noteFrom - from, noteTo - noteFrom, note.velocity, {
             gainCurve,
             cutoff: ccCutoff(clip.cc, inst.cutoff, note.start),
           })
@@ -180,9 +186,9 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
         buffer,
         clip,
         slice,
-        fromPos: 0,
+        fromPos: from,
         atTime: 0,
-        end: seconds,
+        end: to,
       })
     }
   }

@@ -239,6 +239,23 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F23 — Export de trecho e FLAC — **implementado**
+
+`renderProject` aceita `range{from,to}`: o áudio é agendado com `fromPos = from` e
+`atTime = 0`, o MIDI é recortado à janela e a automação é deslocada (`applyAutomation` ganhou
+o parâmetro `from`). `exportRangeOf` decide entre música inteira, loop e punch (com fallback
+quando o range está desligado). FLAC é gerado por `audiofx.encode` (ffmpeg `-c:a flac`), com a
+extensão certa no diálogo e nos stems.
+
+Medido: mix inteira = 729 600 frames (15,20 s); trecho 1–3 s = 96 960 frames (2,020 s, sendo
+2,000 s de áudio + 20 ms de cauda) e o corpo é idêntico à mix inteira na janela 1–3 s **a menos
+de 1 LSB de 24 bits**, com a cauda em zero; trecho 5–5,5 s = 0,520 s. Loop 2–4 s exportado
+pelo menu ("só o loop") = 2,020 s e bate com a mix em 2–4 s no mesmo 1 LSB. FLAC: 24 bits,
+48 kHz, 2,020 s, 187 774 bytes contra 581 804 do WAV (~32%), e ao decodificar de volta é
+**bit-idêntico** ao WAV de origem (0 amostras diferentes em 96 960 × 2).
+
+Falta: MP3/OGG (dependem de encoder disponível), normalização LUFS e noise shaping no dither.
+
 ### F22 — Editor gráfico de atalhos — **implementado**
 
 O painel de atalhos virou editor: cada linha é um botão que entra em modo de captura e

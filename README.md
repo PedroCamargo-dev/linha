@@ -101,9 +101,14 @@ pan, automação, envios pré/pós-fader e clipes de áudio e MIDI, com os mesmo
 crossfades de comp.
 
 - **formato**: 16 bits PCM, 24 bits PCM ou 32 bits float
+- **arquivo**: WAV ou **FLAC** (lossless, com ffmpeg)
+- **trecho**: música inteira, **só o loop** ou **só o punch**
 - **dither**: TPDF de 1 LSB para 16/24 (float não precisa)
 - **Mixagem**: um arquivo estéreo
 - **Todos os canais**: um arquivo por canal, em lote, na mesma pasta
+
+O trecho é recortado no motor de render: o material é agendado a partir do ponto pedido, a
+automação é deslocada junto e o resultado começa exatamente no instante escolhido.
 
 Medido nesta máquina: 15,2 s de áudio renderizados em **0,12–0,16 s** (~100× o tempo real),
 com pico de −3,42 dB idêntico nos três formatos.

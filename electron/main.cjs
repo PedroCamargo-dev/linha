@@ -496,14 +496,15 @@ ipcMain.handle('session:open', async (_e, opts = {}) => {
 
 ipcMain.handle('audio:stretch', (_e, payload) => audiofx.stretch(payload))
 ipcMain.handle('audio:transform', (_e, payload) => audiofx.transform(payload))
+ipcMain.handle('audio:encode', (_e, payload) => audiofx.encode(payload))
 
-ipcMain.handle('audio:export', async (_e, { bytes, name, path: target }) => {
+ipcMain.handle('audio:export', async (_e, { bytes, name, path: target, ext = 'wav' }) => {
   let filePath = target || null
   if (!filePath) {
     const res = await dialog.showSaveDialog(win, {
       title: 'Exportar mixagem',
-      defaultPath: path.join(app.getPath('music'), `${name || 'mixagem'}.wav`),
-      filters: [{ name: 'WAV', extensions: ['wav'] }],
+      defaultPath: path.join(app.getPath('music'), `${name || 'mixagem'}.${ext}`),
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     })
     if (res.canceled || !res.filePath) return null
     filePath = res.filePath
@@ -512,7 +513,7 @@ ipcMain.handle('audio:export', async (_e, { bytes, name, path: target }) => {
   return { path: filePath, size: bytes.byteLength }
 })
 
-ipcMain.handle('audio:exportStems', async (_e, { files, name, dir: target }) => {
+ipcMain.handle('audio:exportStems', async (_e, { files, name, dir: target, ext = 'wav' }) => {
   let dir = target || null
   if (!dir) {
     const res = await dialog.showOpenDialog(win, {
@@ -527,7 +528,7 @@ ipcMain.handle('audio:exportStems', async (_e, { files, name, dir: target }) => 
   let count = 0
   for (const f of files) {
     const safe = String(f.name).replace(/[\\/:*?"<>|]/g, '-')
-    await fs.writeFile(path.join(folder, `${safe}.wav`), Buffer.from(f.bytes))
+    await fs.writeFile(path.join(folder, `${safe}.${ext === 'flac' ? 'flac' : 'wav'}`), Buffer.from(f.bytes))
     count += 1
   }
   return { path: folder, files: count }

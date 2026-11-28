@@ -215,4 +215,28 @@ async function stretch({ data, factor }) {
   return { ok: true, bytes: new Uint8Array(bytes), factor: f, cached: false }
 }
 
-module.exports = { stretch, transform }
+/**
+ * Lossless container conversion. FLAC goes through ffmpeg; WAV is passed
+ * through untouched, so both paths share the same dither/bit-depth choice.
+ */
+async function encode({ data, format = 'wav' }) {
+  if (format === 'wav') return { ok: true, bytes: data, format }
+  if (format !== 'flac') return { ok: false, error: `formato desconhecido: ${format}` }
+
+  const input = Buffer.from(data)
+  const hash = crypto.createHash('sha1').update(input).update('@flac').digest('hex').slice(0, 20)
+  const dir = cacheDir()
+  await fs.mkdir(dir, { recursive: true })
+  const out = path.join(dir, `${hash}.flac`)
+  const tmpIn = path.join(dir, `${hash}.enc.wav`)
+  await fs.writeFile(tmpIn, input)
+  const res = await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', tmpIn, '-c:a', 'flac', '-compression_level', '5', out])
+  fs.rm(tmpIn, { force: true }).catch(() => {})
+  if (res.code !== 0) {
+    return { ok: false, error: `ffmpeg falhou: ${res.stderr.split('\n').slice(-3).join(' ')}` }
+  }
+  const bytes = await fs.readFile(out)
+  return { ok: true, bytes: new Uint8Array(bytes), format }
+}
+
+module.exports = { stretch, transform, encode }

@@ -37,6 +37,7 @@ import type {
 import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/wav'
 import { measureBuffer, measureRange, renderProject } from './lib/render'
 import { DEFAULT_COMPRESSOR } from './lib/sidechain'
+import { exportRangeOf } from './lib/range'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
 import {
   ACTION_LABELS,
@@ -104,6 +105,8 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false)
   const [wavFormat, setWavFormat] = useState<WavFormat>('24')
   const [wavDither, setWavDither] = useState<WavDither>('tpdf')
+  const [container, setContainer] = useState<'wav' | 'flac'>('wav')
+  const [exportRange, setExportRange] = useState<'all' | 'loop' | 'punch'>('all')
   const [settingsAt, setSettingsAt] = useState(0)
   /** which action is waiting for a key press in the shortcuts editor */
   const [capture, setCapture] = useState<string | null>(null)
@@ -930,23 +933,34 @@ export default function App() {
   /* ---------------------------------------------------------------- export */
 
   const exportMix = useCallback(
-    async (overridePath?: string, opts?: { format?: WavFormat; dither?: WavDither }) => {
+    async (
+      overridePath?: string,
+      opts?: {
+        format?: WavFormat
+        dither?: WavDither
+        container?: 'wav' | 'flac'
+        range?: { from: number; to: number }
+      },
+    ) => {
       if (!window.linha) {
         say('Exportar acontece no app instalado.', true)
         return
       }
       if (busy.current) return
-      const end = projectDuration(project.tracks)
+      const p0 = projectRef.current
+      const end = projectDuration(p0.tracks)
       if (!end) {
         say('Não há áudio para exportar.', true)
         return
       }
+      const range = opts?.range ?? exportRangeOf(p0, exportRange)
+      const target = opts?.container ?? container
       const format = opts?.format ?? wavFormat
       const dither = opts?.dither ?? wavDither
       busy.current = true
       try {
         const buffers = new Map<string, AudioBuffer>()
-        for (const track of project.tracks) {
+        for (const track of p0.tracks) {
           for (const clip of track.clips) {
             const buffer = engine.getBuffer(clip.bufferId)
             if (buffer) buffers.set(clip.bufferId, buffer)
@@ -954,26 +968,40 @@ export default function App() {
         }
         const started = performance.now()
         const rendered = await renderProject({
-          project: projectRef.current,
+          project: p0,
           buffers,
           sampleRate: engine.ctx.sampleRate,
-          duration: end,
-          tail: 0.2,
+          duration: range ? range.to - range.from : end,
+          range,
+          tail: range ? 0.02 : 0.2,
           scope: { type: 'mix' },
         })
-        const bytes = encodeWav(rendered, { format, dither })
+        let bytes = encodeWav(rendered, {
+          format: target === 'flac' && format === '32f' ? '24' : format,
+          dither,
+        })
+        if (target === 'flac') {
+          const enc = await window.linha.audio.encode({ data: bytes, format: 'flac' })
+          if (!enc.ok) {
+            say(enc.error, true)
+            return
+          }
+          bytes = enc.bytes
+        }
         const res = await window.linha.audio.export({
           bytes,
-          name: project.name.replace(/[\/]/g, '-'),
+          name: p0.name.replace(/[\/]/g, '-'),
           path: overridePath,
+          ext: target,
         })
         if (res) {
           const { peak } = measureBuffer(rendered)
           const secs = (performance.now() - started) / 1000
           say(
-            `Mixagem ${FORMAT_LABEL[format]}${dither === 'tpdf' && format !== '32f' ? ' + dither' : ''} · ` +
+            `${target.toUpperCase()} ${FORMAT_LABEL[format]}${dither === 'tpdf' && format !== '32f' ? ' + dither' : ''}` +
+              `${range ? ` · trecho ${range.from.toFixed(2)}–${range.to.toFixed(2)} s` : ''} · ` +
               `${(res.size / 1048576).toFixed(1)} MB · pico ${(20 * Math.log10(Math.max(1e-6, peak))).toFixed(1)} dB · ` +
-              `render ${secs.toFixed(2)} s para ${rendered.duration.toFixed(1)} s de áudio`,
+              `render ${secs.toFixed(2)} s para ${rendered.duration.toFixed(2)} s`,
           )
         }
       } catch (err) {
@@ -982,7 +1010,7 @@ export default function App() {
         busy.current = false
       }
     },
-    [engine, project.name, project.tracks, say, wavDither, wavFormat],
+    [container, engine, exportRange, say, wavDither, wavFormat],
   )
 
   const exportStems = useCallback(
@@ -996,6 +1024,8 @@ export default function App() {
       }
       const format = opts?.format ?? wavFormat
       const dither = opts?.dither ?? wavDither
+      const source0 = projectRef.current
+      const range = exportRangeOf(source0, exportRange)
       busy.current = true
       try {
         const source = projectRef.current
@@ -1016,14 +1046,24 @@ export default function App() {
             project: source,
             buffers,
             sampleRate: engine.ctx.sampleRate,
-            duration: end,
-            tail: 0.15,
+            duration: range ? range.to - range.from : end,
+            range,
+            tail: range ? 0.02 : 0.15,
             scope: { type: 'track', trackId: track.id },
           })
           const safe = track.name.replace(/[\\/:*?"<>|]/g, '-')
+          let bytes = encodeWav(rendered, { format: container === 'flac' && format === '32f' ? '24' : format, dither })
+          if (container === 'flac') {
+            const enc = await window.linha.audio.encode({ data: bytes, format: 'flac' })
+            if (!enc.ok) {
+              say(enc.error, true)
+              return
+            }
+            bytes = enc.bytes
+          }
           files.push({
             name: `${String(index).padStart(2, '0')} ${safe}`,
-            bytes: encodeWav(rendered, { format, dither }),
+            bytes,
           })
         }
         if (!files.length) {
@@ -1034,6 +1074,7 @@ export default function App() {
           files,
           name: project.name,
           dir: overrideDir,
+          ext: container,
         })
         if (res) {
           const secs = (performance.now() - started) / 1000
@@ -1048,7 +1089,7 @@ export default function App() {
         busy.current = false
       }
     },
-    [engine, project.name, project.tracks, say, wavDither, wavFormat],
+    [container, engine, exportRange, project.name, project.tracks, say, wavDither, wavFormat],
   )
 
   /* --------------------------------------------------------------- session */
@@ -1769,7 +1810,8 @@ export default function App() {
   useEffect(() => {
     if (!import.meta.env.DEV) return
     ;(window as unknown as Record<string, unknown>).__export = {
-      mix: (path: string, format: WavFormat, dither: WavDither) => exportMix(path, { format, dither }),
+      mix: (path: string, format: WavFormat, dither: WavDither, extra?: { container?: 'wav' | 'flac'; range?: { from: number; to: number } }) =>
+        exportMix(path, { format, dither, ...(extra ?? {}) }),
       stems: (dir: string, format: WavFormat, dither: WavDither) => exportStems(dir, { format, dither }),
       measure: (buffer: AudioBuffer) => measureBuffer(buffer),
       /** render any project object straight to a WAV on disk (verification) */
@@ -2607,7 +2649,27 @@ export default function App() {
                   <select value={wavFormat} onChange={(e) => setWavFormat(e.target.value as WavFormat)}>
                     <option value="16">16 bits PCM</option>
                     <option value="24">24 bits PCM</option>
-                    <option value="32f">32 bits float</option>
+                    <option value="32f" disabled={container === 'flac'}>
+                      32 bits float{container === 'flac' ? ' (só WAV)' : ''}
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  <span className="caps">arquivo</span>
+                  <select value={container} onChange={(e) => setContainer(e.target.value as 'wav' | 'flac')}>
+                    <option value="wav">WAV</option>
+                    <option value="flac">FLAC (lossless)</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="caps">trecho</span>
+                  <select
+                    value={exportRange}
+                    onChange={(e) => setExportRange(e.target.value as 'all' | 'loop' | 'punch')}
+                  >
+                    <option value="all">música inteira</option>
+                    <option value="loop">só o loop</option>
+                    <option value="punch">só o punch</option>
                   </select>
                 </label>
                 <label>

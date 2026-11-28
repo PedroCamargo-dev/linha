@@ -318,17 +318,21 @@ declare global {
         stretch: (opts: { data: Uint8Array; factor: number }) => Promise<
           { ok: true; bytes: Uint8Array; factor: number; cached: boolean } | { ok: false; error: string }
         >
+        encode: (opts: { data: Uint8Array; format: 'wav' | 'flac' }) => Promise<
+          { ok: true; bytes: Uint8Array; format: string } | { ok: false; error: string }
+        >
         transform: (opts: { data: Uint8Array; semitones: number; stretch: number }) => Promise<
           | { ok: true; bytes: Uint8Array; semitones: number; stretch: number; cached: boolean; engine: string }
           | { ok: false; error: string }
         >
-        export: (opts: { bytes: Uint8Array; name: string; path?: string }) => Promise<
+        export: (opts: { bytes: Uint8Array; name: string; path?: string; ext?: string }) => Promise<
           { path: string; size: number } | null
         >
         exportStems: (opts: {
           files: Array<{ name: string; bytes: Uint8Array }>
           name: string
           dir?: string
+          ext?: 'wav' | 'flac'
         }) => Promise<{ path: string; files: number } | null>
       }
       sep: {
