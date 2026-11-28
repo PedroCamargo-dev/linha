@@ -38,6 +38,7 @@ type Props = {
   onAutomationToggle: (trackId: string) => void
   onPunch: (patch: Partial<Project['punch']>) => void
   onPunchToggle: () => void
+  onComp: () => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
   onSelectClip: (id: string | null, additive?: boolean) => void
   onRetrackClip: (clipId: string, toTrackId: string) => void
@@ -91,6 +92,7 @@ export function Timeline(props: Props) {
     onAutomationToggle,
     onPunch,
     onPunchToggle,
+    onComp,
     onMoveClip,
     onSelectClip,
     onRetrackClip,
@@ -471,6 +473,9 @@ export function Timeline(props: Props) {
               </label>
               <button onClick={() => onMarkerAdd(0)} title="Marcador no playhead (M)">
                 marcador <b>M</b>
+              </button>
+              <button onClick={onComp} title="Promover o take selecionado na janela (C)">
+                comp <b>C</b>
               </button>
               <button
                 onClick={onPunchToggle}

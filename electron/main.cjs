@@ -153,6 +153,7 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
       group: t.group,
       inputId: t.inputId,
       sends: t.sends || [],
+      comp: t.comp || [],
       automation: t.automation || [],
       clips: (t.clips || []).map((c) => ({
         id: c.id,
@@ -199,6 +200,7 @@ const DEFAULT_KEYMAP = {
   punch: 'p',
   punchIn: '[',
   punchOut: ']',
+  comp: 'c',
   save: 'ctrl+s',
   open: 'ctrl+o',
   undo: 'ctrl+z',

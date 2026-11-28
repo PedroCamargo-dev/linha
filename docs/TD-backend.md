@@ -239,6 +239,19 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F14 — Comping — **implementado (take ativo + regiões)**
+
+`Track.comp[{from,to,clipId}]`. O motor resolve o dono de cada instante: a região, se houver,
+senão o take de maior número. Só o dono é agendado, então takes empilhados não somam mais
+(antes cinco takes tocavam juntos). Nas bordas cada trecho é estendido em 10 ms com fades
+opostos — crossfade real, não corte.
+
+Medido: takes 1–4 no loop 1–3 s; promover o take 2 em [2, 2.8] produz
+`take2 1.99→2.81`, `take4 1→2.01`, `take4 2.79→2.977`; `Ctrl+Z` volta a um único segmento.
+
+Falta: interface de faixas de take empilhadas (hoje os takes aparecem sobrepostos na mesma
+lane) e promoção por seleção de trecho com o mouse.
+
 ### F13 — Atalhos e temas — **implementado (arquivos JSON)**
 
 `userData/settings/keymap.json` mapeia ação → tecla; `theme.json` mapeia nome de variável →

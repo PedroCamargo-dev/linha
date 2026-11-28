@@ -124,6 +124,8 @@ registerProcessor('linha-capture', LinhaCapture)
 `
 
 const FADE = 0.012
+/** overlap between two takes at a comp join */
+const XFADE = 0.010
 
 export class Engine {
   ctx: AudioContext
@@ -346,6 +348,16 @@ export class Engine {
     }
   }
 
+  debugSegments(trackId: string): Array<{ clip: string; from: number; to: number }> {
+    const track = this.state.tracks.find((t) => t.id === trackId)
+    if (!track) return []
+    return this.slicesFor(track).map((s) => ({
+      clip: s.clip.name + '#' + s.clip.take,
+      from: Math.round(s.from * 1000) / 1000,
+      to: Math.round(s.to * 1000) / 1000,
+    }))
+  }
+
   debugTransport() {
     return {
       playing: this.playing,
@@ -557,6 +569,67 @@ export class Engine {
     }
   }
 
+  /**
+   * Where each take is actually heard. Without comps a clip owns its whole
+   * span; with comps the owner is the region's clip, and the neighbour keeps
+   * playing `XFADE` in and out so the join is a crossfade, not a cut.
+   */
+  /**
+   * Which take is heard where. Stacked takes share a span, so exactly one of
+   * them is active — the highest take number — and the others are only heard
+   * inside a comp region that names them.
+   */
+  private slicesFor(track: EngineState['tracks'][number]): Array<{
+    clip: Clip
+    from: number
+    to: number
+    compStart: boolean
+    compEnd: boolean
+  }> {
+    const out: Array<{
+      clip: Clip
+      from: number
+      to: number
+      compStart: boolean
+      compEnd: boolean
+    }> = []
+    if (!track.clips.length) return out
+
+    const regions = [...(track.comp ?? [])].sort((a, b) => a.from - b.from)
+    const ordered = [...track.clips].sort((a, b) => b.take - a.take)
+    const active = ordered[0]
+
+    const ownerAt = (t: number): string => {
+      const r = regions.find((r) => t >= r.from && t < r.to)
+      return r ? r.clipId : active.id
+    }
+
+    for (const clip of track.clips) {
+      const clipStart = clip.start
+      const clipEnd = clip.start + clip.duration
+      const cuts = new Set<number>([clipStart, clipEnd])
+      for (const r of regions) {
+        for (const t of [r.from, r.to]) if (t > clipStart && t < clipEnd) cuts.add(t)
+      }
+      const sorted = [...cuts].sort((a, b) => a - b)
+      for (let i = 0; i < sorted.length - 1; i++) {
+        const a = sorted[i]
+        const b = sorted[i + 1]
+        if (ownerAt((a + b) / 2) !== clip.id) continue
+        const startsAtClip = a <= clipStart + 1e-6
+        const endsAtClip = b >= clipEnd - 1e-6
+        out.push({
+          clip,
+          from: startsAtClip ? a : a - XFADE,
+          to: endsAtClip ? b : b + XFADE,
+          compStart: !startsAtClip,
+          compEnd: !endsAtClip,
+        })
+      }
+    }
+    return out
+  }
+
   private scheduleWindow(fromPos: number, atTime: number) {
     const { tracks, loop } = this.state
     const end = loop.enabled && loop.end > loop.start && fromPos < loop.end ? loop.end : Infinity
@@ -564,8 +637,8 @@ export class Engine {
     for (const track of tracks) {
       const nodes = this.nodes.get(track.id)
       if (!nodes) continue
-      for (const clip of track.clips) {
-        this.scheduleClip(clip, nodes, fromPos, atTime, end)
+      for (const slice of this.slicesFor(track)) {
+        this.scheduleClip(slice.clip, nodes, fromPos, atTime, end, slice)
       }
     }
   }
@@ -576,13 +649,15 @@ export class Engine {
     fromPos: number,
     atTime: number,
     end: number,
+    slice?: { from: number; to: number; compStart: boolean; compEnd: boolean },
   ) {
     const buffer = this.buffers.get(clip.bufferId)
     if (!buffer) return
-    const clipEnd = clip.start + clip.duration
-    if (clipEnd <= fromPos || clip.start >= end) return
+    const clipEnd = slice ? slice.to : clip.start + clip.duration
+    const clipStart = slice ? slice.from : clip.start
+    if (clipEnd <= fromPos || clipStart >= end) return
 
-    const audibleFrom = Math.max(clip.start, fromPos)
+    const audibleFrom = Math.max(clipStart, fromPos)
     const audibleTo = Math.min(clipEnd, end)
     const when = atTime + (audibleFrom - fromPos)
     if (when < this.ctx.currentTime - 0.02) return
@@ -595,10 +670,11 @@ export class Engine {
     // 4 ms at each end: a cut, a trim or a take seam never clicks
     const fade = this.ctx.createGain()
     const t0 = Math.max(when, this.ctx.currentTime)
-    const fd = Math.min(0.004, duration / 4)
+    const inLen = Math.min(slice?.compStart ? XFADE : 0.004, duration / 2)
+    const outLen = Math.min(slice?.compEnd ? XFADE : 0.004, duration / 2)
     fade.gain.setValueAtTime(0, t0)
-    fade.gain.linearRampToValueAtTime(1, t0 + fd)
-    fade.gain.setValueAtTime(1, Math.max(t0 + fd, t0 + duration - fd))
+    fade.gain.linearRampToValueAtTime(1, t0 + inLen)
+    fade.gain.setValueAtTime(1, Math.max(t0 + inLen, t0 + duration - outLen))
     fade.gain.linearRampToValueAtTime(0, t0 + duration)
     src.connect(fade)
     fade.connect(nodes.pre)

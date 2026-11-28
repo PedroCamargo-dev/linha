@@ -1227,6 +1227,7 @@ export default function App() {
         project: () => projectRef.current,
         level: (id: string) => engine.trackLevel(id),
         params: (id: string) => engine.debugParams(id),
+        segments: (id: string) => engine.debugSegments(id),
         setLoopRange: (a: number, b: number) =>
           commit((p) => ({ ...p, loop: { enabled: true, start: a, end: b } })),
         recState: () => ({
@@ -1380,6 +1381,49 @@ export default function App() {
     },
     [commit],
   )
+
+  /* ---------------------------------------------------------------- comp */
+
+  const promoteComp = useCallback(() => {
+    if (!selectedClip) {
+      say('Selecione o take que você quer promover.', true)
+      return
+    }
+    const p0 = projectRef.current
+    const track = p0.tracks.find((t) => t.clips.some((c) => c.id === selectedClip))
+    if (!track) return
+    const range = p0.punch.enabled && p0.punch.out > p0.punch.in
+      ? { from: p0.punch.in, to: p0.punch.out }
+      : p0.loop.enabled && p0.loop.end > p0.loop.start
+        ? { from: p0.loop.start, to: p0.loop.end }
+        : null
+    if (!range) {
+      say('Marque a janela de punch (ou ligue o loop) para dizer o trecho.', true)
+      return
+    }
+    const existing = (track.comp ?? []).find(
+      (r) => r.clipId === selectedClip && Math.abs(r.from - range.from) < 1e-3 && Math.abs(r.to - range.to) < 1e-3,
+    )
+    commit((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) => {
+        if (t.id !== track.id) return t
+        const others = (t.comp ?? []).filter(
+          (r) => r.to <= range.from + 1e-6 || r.from >= range.to - 1e-6,
+        )
+        if (existing) return { ...t, comp: others }
+        return {
+          ...t,
+          comp: [...others, { id: uid('comp'), from: range.from, to: range.to, clipId: selectedClip }],
+        }
+      }),
+    }))
+    say(
+      existing
+        ? 'Comp removido nesse trecho.'
+        : `Take promovido em ${range.from.toFixed(2)}–${range.to.toFixed(2)} s, com crossfade.`,
+    )
+  }, [commit, say, selectedClip])
 
   /* ---------------------------------------------------------------- punch */
 
@@ -1787,6 +1831,9 @@ export default function App() {
         case 'punchOut':
           setPunchOut()
           break
+        case 'comp':
+          promoteComp()
+          break
         case 'save':
           void saveSession(false)
           break
@@ -1824,6 +1871,7 @@ export default function App() {
       engine,
       openSession,
       patchPunch,
+      promoteComp,
       redo,
       saveSession,
       setPunchIn,
@@ -1996,6 +2044,7 @@ export default function App() {
           onAutoRemove={removeAutoPoint}
           onAutomationToggle={(id) => setAutoTrack((prev) => (prev === id ? null : id))}
           onPunch={patchPunch}
+          onComp={promoteComp}
           onPunchToggle={() => patchPunch({ enabled: !project.punch.enabled })}
           onMoveClip={moveClip}
           onSelectClip={selectClip}

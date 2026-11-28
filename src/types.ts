@@ -56,6 +56,14 @@ export type Envelope = {
   points: AutomationPoint[]
 }
 
+export type CompRegion = {
+  id: string
+  /** timeline window where `clipId` is the audible take */
+  from: number
+  to: number
+  clipId: string
+}
+
 export type Track = {
   id: string
   name: string
@@ -74,6 +82,8 @@ export type Track = {
   sends?: Send[]
   /** parameter envelopes; when present they drive the fader/pan during playback */
   automation?: Envelope[]
+  /** comped ranges: which take plays where */
+  comp?: CompRegion[]
   /** which audio input this channel records from (device id) */
   inputId?: string
   /** where the audio came from on disk, when it is still there (re-separation) */
