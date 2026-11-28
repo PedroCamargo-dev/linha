@@ -39,6 +39,8 @@ class LinhaSidechain extends AudioWorkletProcessor {
     this.env = 0
     this.blocks = 0
     this.minGain = 1
+    // one message object reused for metering: no fresh object per report
+    this.msg = { t: 'gr', db: 0 }
   }
   process(inputs, outputs, params) {
     const output = outputs[0]
@@ -86,7 +88,8 @@ class LinhaSidechain extends AudioWorkletProcessor {
 
     this.blocks += 1
     if (this.blocks % 8 === 0) {
-      this.port.postMessage({ t: 'gr', db: 20 * Math.log10(this.minGain + 1e-9) })
+      this.msg.db = 20 * Math.log10(this.minGain + 1e-9)
+      this.port.postMessage(this.msg)
       this.minGain = 1
     }
     return true

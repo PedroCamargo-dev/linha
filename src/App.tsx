@@ -2193,6 +2193,112 @@ export default function App() {
 
   useEffect(() => {
     if (!import.meta.env.DEV) return
+    /** synthetic projects to measure graph build, start latency and render speed */
+    ;(window as unknown as Record<string, unknown>).__perf = {
+      build: (count = 200, perTrack = 2, seconds = 4) => {
+        const ctx = engine.ctx
+        if (!engine.hasBuffer('perf')) {
+          const buf = ctx.createBuffer(2, Math.round(ctx.sampleRate * seconds), ctx.sampleRate)
+          for (let c = 0; c < 2; c++) {
+            const data = buf.getChannelData(c)
+            let seed = 12345 + c
+            for (let i = 0; i < data.length; i++) {
+              seed = (seed * 1664525 + 1013904223) % 4294967296
+              data[i] = (seed / 2147483648 - 1) * 0.05
+            }
+          }
+          engine.putBuffer('perf', buf)
+        }
+        const tracks: Track[] = []
+        for (let t = 0; t < count; t++) {
+          const clips: Clip[] = []
+          for (let c = 0; c < perTrack; c++) {
+            clips.push({
+              id: `perf-clip-${t}-${c}`,
+              bufferId: 'perf',
+              name: `clip ${c + 1}`,
+              start: c * seconds,
+              offset: 0,
+              duration: seconds,
+              take: 1,
+            })
+          }
+          tracks.push({
+            id: `perf-track-${t}`,
+            name: `Canal ${t + 1}`,
+            color: t % 6,
+            volume: 0.4 / Math.sqrt(count),
+            pan: 0,
+            mute: false,
+            solo: false,
+            armed: false,
+            kind: 'instrument',
+            source: 'sintético',
+            clips,
+          })
+        }
+        return tracks
+      },
+      sync: (tracks: Track[]) => {
+        const started = performance.now()
+        engine.sync({ tracks, loop: { enabled: false, start: 0, end: 8 }, bpm: 128, beatsPerBar: 4, tempoMap: [] })
+        return Math.round((performance.now() - started) * 100) / 100
+      },
+      play: async (at = 0) => {
+        const started = performance.now()
+        await engine.play(at)
+        return {
+          ms: Math.round((performance.now() - started) * 100) / 100,
+          lead: Math.round((engine.debugTransport().startCtxTime - engine.ctx.currentTime) * 1000) / 1000,
+          playing: engine.playing,
+        }
+      },
+      stop: () => engine.stop(),
+      position: () => engine.getPosition(),
+      render: async (tracks: Track[], seconds = 4) => {
+        const buffers = new Map<string, AudioBuffer>()
+        const shared = engine.getBuffer('perf')
+        if (shared) buffers.set('perf', shared)
+        const started = performance.now()
+        const out = await renderProject({
+          project: {
+            name: 'perf',
+            bpm: 128,
+            beatsPerBar: 4,
+            tracks,
+            groups: [],
+            markers: [],
+            tempoMap: [],
+            loop: { enabled: false, start: 0, end: 8 },
+            punch: { enabled: false, in: 0, out: 4 },
+            duration: seconds,
+          },
+          buffers,
+          sampleRate: engine.ctx.sampleRate,
+          duration: seconds,
+          range: { from: 0, to: seconds },
+          tail: 0,
+        })
+        const ms = performance.now() - started
+        return {
+          ms: Math.round(ms * 10) / 10,
+          seconds: out.duration,
+          speed: Math.round((out.duration / (ms / 1000)) * 10) / 10,
+          peak: Math.round(measureBuffer(out).peak * 10000) / 10000,
+        }
+      },
+      info: () => ({
+        state: engine.ctx.state,
+        sampleRate: engine.ctx.sampleRate,
+        baseLatency: engine.ctx.baseLatency,
+        outputLatency: engine.ctx.outputLatency,
+        state2: engine.playing,
+      }),
+    }
+  }, [engine])
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
     ;(window as unknown as Record<string, unknown>).__midiInput = {
       connect: () => connectMidi(),
       inject: (data: number[], at?: number) => injectMidi(data, at),

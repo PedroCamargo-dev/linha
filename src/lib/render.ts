@@ -6,12 +6,7 @@ import { reaches } from './routing'
 import { scheduleNote } from './synth'
 import { clipChannelOf, layoutOf, pairCount, panForPair } from './channels'
 import { slicesFor } from './takes'
-import {
-  createSidechainNode,
-  DEFAULT_COMPRESSOR,
-  ensureSidechainModule,
-  setSidechainParams,
-} from './sidechain'
+import { createSidechainNode, ensureSidechainModule, setSidechainParams } from './sidechain'
 
 export type RenderScope = { type: 'mix' } | { type: 'track'; trackId: string }
 
@@ -144,17 +139,23 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
       applyAutomation(input.gain, volEnv?.points ?? [], track.volume, from)
       chains.set(track.id, { pre, gate, input, pan, merger, channels })
     } else {
-      const comp = createSidechainNode(ctx, track.compressor ?? DEFAULT_COMPRESSOR)
-      const makeup = ctx.createGain()
       pre.connect(gate)
       gate.connect(input)
-      input.connect(comp)
-      comp.connect(makeup)
-      makeup.connect(pan)
+      // a worklet per track is expensive; only pay for it when it is on
+      if (track.compressor?.enabled) {
+        const comp = createSidechainNode(ctx, track.compressor)
+        const makeup = ctx.createGain()
+        input.connect(comp)
+        comp.connect(makeup)
+        makeup.connect(pan)
+        chains.set(track.id, { pre, gate, input, comp, pan, channels })
+      } else {
+        input.connect(pan)
+        chains.set(track.id, { pre, gate, input, pan, channels })
+      }
       if (toMaster) pan.connect(master)
       applyAutomation(input.gain, volEnv?.points ?? [], track.volume, from)
       applyAutomation(pan.pan, panEnv?.points ?? [], track.pan, from)
-      chains.set(track.id, { pre, gate, input, comp, pan, channels })
     }
     rendered.push(track)
   }

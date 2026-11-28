@@ -239,6 +239,29 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F26 — Capacidade e thread de áudio — **medido, com uma correção real**
+
+Projeto sintético (`__perf` no modo dev): clipes de 8 s compartilhando um buffer, N faixas × 2
+clipes. Medido: 100 faixas → sync 5,7 ms, play 9 ms, relógio 1,000×; 200 faixas → 12,6 ms,
+16,7 ms, 1,000×, render offline 4 s em 0,92 s (4,3×); 500 faixas → 35,8 ms, 43 ms, **0,606×**
+(limite da máquina); 50 faixas com compressor → 8,6 ms, 4,5 ms, 1,000×. `baseLatency` 10,7 ms,
+`outputLatency` 32 ms.
+
+A medição achou um problema de verdade: o compressor era instanciado em **toda** faixa, mesmo
+desligado, então 200 worklets ociosos consumiam a thread de áudio (0,29× do tempo real). Agora
+o worklet só entra quando `compressor.enabled`, e o grafo da faixa é remontado ao ligar/desligar.
+Resultado: 0,29× → 1,00× com 200 faixas. O render offline tinha o mesmo custo e caiu de 8,6 s
+para 0,92 s (4 s de áudio, 200 faixas).
+
+Auditoria de alocação automatizada (`src/audio/worklet.test.ts`): extrai o corpo de `process()`
+dos dois worklets e falha se aparecer `new`, `[]`, `{}`, `.map`, `.filter`, `.slice`, `.push`,
+`Array.from`, `JSON.` ou `Object.`. O medidor do compressor passou a reutilizar um único objeto
+de mensagem. O capturador aloca só no `flush`.
+
+Falta: ASIO/JACK (limite da arquitetura), contador de underruns do Chromium (não exposto),
+teste com 200 faixas *tocando áudio distinto* (aqui todas compartilham o mesmo buffer) e perfil
+de CPU por nó.
+
 ### F25 — Multicanal por faixa — **implementado (1/2/4/6)**
 
 `Track.channels` + `Track.pans` (um pan por par) e `Clip.channel` (índice de destino). Acima de

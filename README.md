@@ -287,6 +287,34 @@ Arquivos `.js` em `~/.config/Linha/scripts` rodam com a API `linha.*`: `tracks()
 `setPan`, `setMute`, `setSolo`, `rename`, `addMarker`, `setBpm`, `seek`, e `log()` para ver a
 saída no painel. Tudo que um script muda entra no histórico do `Ctrl+Z`.
 
+## Desempenho e limites
+
+Medido nesta máquina (Linux, 48 kHz, janela Electron) com um projeto sintético de clipes
+idênticos:
+
+| Cenário | Montar grafo | Iniciar play | Relógio de áudio |
+|---|---|---|---|
+| 100 faixas (200 clipes) | 5,7 ms | 9 ms | 1,000× |
+| 200 faixas (400 clipes) | 12,6 ms | 16,7 ms | 1,000× |
+| 500 faixas (1000 clipes) | 35,8 ms | 43 ms | 0,606× |
+| 50 faixas com compressor em todas | 8,6 ms | 4,5 ms | 1,000× |
+
+- montar o grafo de novo com o mesmo projeto cai para **1,6 ms** (é incremental, não recria)
+- render offline de 200 faixas: 4 s de música em **0,92 s** (4,3× o tempo real); 500 faixas
+  em 2 s: 1,22 s (1,6×)
+- latência reportada pelo navegador: `baseLatency` 10,7 ms, `outputLatency` 32 ms
+- o compressor só entra no grafo quando está ligado — antes, 200 worklets ociosos deixavam a
+  reprodução a 0,29× do tempo real; sem eles, 1,00×
+
+O `process()` dos worklets é auditado por teste: nenhuma alocação no caminho por bloco. O
+capturador aloca só no `flush` (a cada 8192 amostras) e o medidor do compressor reaproveita
+o mesmo objeto de mensagem.
+
+Limites honestos: **acima de ~200 faixas simultâneas** o relógio começa a atrasar; não há
+ASIO/JACK (o navegador usa o backend do sistema), então latência e tamanho de buffer são os
+que o Chromium escolher. Web Audio não expõe contador de underruns — a evidência é o relógio
+de áudio contra o relógio de parede.
+
 ## Estrutura
 
 ```

@@ -67,7 +67,7 @@ export type Capture = {
  * webm/opus and add an unbounded pipeline delay, which is fatal when the take
  * has to sit exactly on the beat.
  */
-const CAPTURE_PROCESSOR = `
+export const CAPTURE_PROCESSOR = `
 class LinhaCapture extends AudioWorkletProcessor {
   constructor() {
     super()
@@ -267,7 +267,9 @@ export class Engine {
     for (const t of state.tracks) {
       let n = this.nodes.get(t.id)
       const channels = layoutOf(t.channels)
-      if (n && n.channels !== channels) {
+      // a compressor costs a worklet per track; only insert it when it is on
+      const wantComp = channels <= 2 && !!t.compressor?.enabled && this.sidechainReady
+      if (n && (n.channels !== channels || !!n.comp !== wantComp)) {
         // the layout changed: rebuild this track's graph
         n.merger?.disconnect()
         n.monitor?.disconnect()
@@ -330,7 +332,7 @@ export class Engine {
         } else {
         pre.connect(gate)
         gate.connect(input)
-        if (this.sidechainReady) {
+        if (wantComp) {
           const comp = createSidechainNode(this.ctx, t.compressor ?? DEFAULT_COMPRESSOR)
           const makeup = this.ctx.createGain()
           input.connect(comp)
@@ -351,7 +353,7 @@ export class Engine {
         this.nodes.set(t.id, n)
         }
       }
-      if (channels <= 2) this.applyCompressor(t, n)
+      if (n.comp) this.applyCompressor(t, n)
       const audible = !t.mute && (!anySolo || t.solo)
       n.gate.gain.setTargetAtTime(audible ? 1 : 0, this.ctx.currentTime, 0.012)
 
