@@ -43,6 +43,9 @@ type Props = {
   onComp: () => void
   onOpenMidi: (trackId: string, clipId: string) => void
   onAddMidi: () => void
+  onPitch: (semitones: number) => void
+  onStretch: (factor: number) => void
+  onTransformReset: () => void
   onTempo: (patch: Partial<TempoPoint> & { id?: string }, mode: 'add' | 'update' | 'remove') => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
   onSelectClip: (id: string | null, additive?: boolean) => void
@@ -101,6 +104,9 @@ export function Timeline(props: Props) {
     onComp,
     onOpenMidi,
     onAddMidi,
+    onPitch,
+    onStretch,
+    onTransformReset,
     onTempo,
     onMoveClip,
     onSelectClip,
@@ -548,6 +554,21 @@ export function Timeline(props: Props) {
               <button onClick={onAddMidi} title="Novo clipe MIDI no canal selecionado (N)">
                 midi <b>N</b>
               </button>
+              <button onClick={() => onPitch(-1)} title="Abaixar 1 semitom (clipe selecionado)">
+                tom −1
+              </button>
+              <button onClick={() => onPitch(1)} title="Subir 1 semitom (clipe selecionado)">
+                tom +1
+              </button>
+              <button onClick={() => onStretch(1 / 1.5)} title="Encurtar o clipe em 1,5× mantendo o tom">
+                esticar ÷1,5
+              </button>
+              <button onClick={() => onStretch(1.5)} title="Alongar o clipe em 1,5× mantendo o tom">
+                esticar ×1,5
+              </button>
+              <button onClick={onTransformReset} title="Voltar o clipe ao áudio original">
+                original
+              </button>
               <button
                 onClick={onPunchToggle}
                 title="Ligar/desligar o punch (P) · [ marca in, ] marca out"
@@ -712,6 +733,12 @@ function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSele
       <div className="chead">
         <span>
           <span className="take">T{clip.take}</span> {clip.name}
+          {((clip.pitch ?? 0) !== 0 || (clip.stretch ?? 1) !== 1) && (
+            <span className="xf">
+              {(clip.pitch ?? 0) !== 0 ? `${clip.pitch! > 0 ? '+' : ''}${clip.pitch}st` : ''}
+              {(clip.stretch ?? 1) !== 1 ? ` ${clip.stretch!.toFixed(2)}×` : ''}
+            </span>
+          )}
         </span>
         <span>{peakDb}</span>
       </div>

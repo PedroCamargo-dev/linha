@@ -167,6 +167,8 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
         offset: c.offset,
         duration: c.duration,
         take: c.take,
+        pitch: c.pitch || 0,
+        stretch: c.stretch || 1,
         file: c.buffer ? `./${base}.audio/${written.get(c.buffer) || ''}` : null,
       })),
     })),
@@ -476,6 +478,7 @@ ipcMain.handle('session:open', async (_e, opts = {}) => {
 /* ------------------------------------------------------------ audio fx */
 
 ipcMain.handle('audio:stretch', (_e, payload) => audiofx.stretch(payload))
+ipcMain.handle('audio:transform', (_e, payload) => audiofx.transform(payload))
 
 ipcMain.handle('audio:export', async (_e, { bytes, name, path: target }) => {
   let filePath = target || null

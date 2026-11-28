@@ -6,7 +6,7 @@ import { Timeline, setBufferDurationLookup } from './components/Timeline'
 import { PianoRoll } from './components/PianoRoll'
 import { Transport } from './components/Transport'
 import { SeparatorSheet, type StemResult } from './components/SeparatorSheet'
-import { emptyProject, newClip, newTrack, projectDuration, uid, trackHex } from './lib/project'
+import { emptyProject, findClip, newClip, newTrack, projectDuration, uid, trackHex } from './lib/project'
 import {
   BACKVOCAL_MODEL,
   DRUMSEP_MODEL,
@@ -36,6 +36,7 @@ import type {
 import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/wav'
 import { measureBuffer, measureRange, renderProject } from './lib/render'
 import { DEFAULT_COMPRESSOR } from './lib/sidechain'
+import { clampPitch, clampStretch, relengthClip } from './lib/transform'
 import { ACTION_LABELS, DEFAULT_KEYMAP, keyId, normalizeBinding, prettyBinding } from './lib/keymap'
 
 
@@ -119,6 +120,9 @@ export default function App() {
   const encoded = useRef(new Map<string, Uint8Array>())
   const baseBuffers = useRef(new Map<string, AudioBuffer>())
   const stretchCache = useRef(new Map<string, string>())
+  const transformCache = useRef(new Map<string, string>())
+  /** transforms run one after the other: a stepper clicked fast must not race */
+  const transformQueue = useRef<Promise<void>>(Promise.resolve())
   const [dirty, setDirty] = useState(false)
   const [sessionPath, setSessionPath] = useState<string | null>(null)
   /** the project object as last written to disk; identity is the dirty check */
@@ -1041,16 +1045,18 @@ export default function App() {
     const seen = new Set<string>()
     for (const t of project.tracks) {
       for (const c of t.clips) {
-        if (seen.has(c.bufferId)) continue
-        seen.add(c.bufferId)
-        const buf = engine.getBuffer(c.bufferId)
+        // transformed clips are saved as their base audio plus pitch/stretch
+        const id = c.baseBufferId ?? c.bufferId
+        if (seen.has(id)) continue
+        seen.add(id)
+        const buf = engine.getBuffer(id)
         if (!buf) continue
-        let bytes = encoded.current.get(c.bufferId)
+        let bytes = encoded.current.get(id)
         if (!bytes) {
           bytes = encodeWav(buf)
-          encoded.current.set(c.bufferId, bytes)
+          encoded.current.set(id, bytes)
         }
-        audio.push({ key: c.bufferId, bytes })
+        audio.push({ key: id, bytes })
       }
     }
     return {
@@ -1066,7 +1072,7 @@ export default function App() {
       audio,
       tracks: project.tracks.map((t) => ({
         ...t,
-        clips: t.clips.map((c) => ({ ...c, buffer: c.bufferId })),
+        clips: t.clips.map((c) => ({ ...c, buffer: c.baseBufferId ?? c.bufferId })),
       })),
     }
   }, [engine, inputOffset, project])
@@ -1084,10 +1090,11 @@ export default function App() {
       const seen = new Set<string>()
       for (const t of project.tracks) {
         for (const c of t.clips) {
-          if (seen.has(c.bufferId)) continue
-          seen.add(c.bufferId)
-          const buf = engine.getBuffer(c.bufferId)
-          if (buf) audio.push({ key: c.bufferId, bytes: encodeWav(buf) })
+          const id = c.baseBufferId ?? c.bufferId
+          if (seen.has(id)) continue
+          seen.add(id)
+          const buf = engine.getBuffer(id)
+          if (buf) audio.push({ key: id, bytes: encodeWav(buf) })
         }
       }
       const payload: SessionPayload = {
@@ -1104,7 +1111,7 @@ export default function App() {
         audio,
         tracks: project.tracks.map((t) => ({
           ...t,
-          clips: t.clips.map((c) => ({ ...c, buffer: c.bufferId })),
+          clips: t.clips.map((c) => ({ ...c, buffer: c.baseBufferId ?? c.bufferId })),
         })),
       }
       const target = overridePath ?? (saveAs ? undefined : sessionPath ?? undefined)
@@ -1164,11 +1171,14 @@ export default function App() {
           clips.push({
             id: c.id || uid('clip'),
             bufferId,
+            baseBufferId: bufferId,
             name: c.name,
             start: c.start,
             offset: c.offset,
             duration: c.duration,
             take: c.take,
+            pitch: c.pitch ?? 0,
+            stretch: c.stretch ?? 1,
           })
         }
         const firstFile = t.clips.find((c) => c.file)?.file
@@ -1178,6 +1188,46 @@ export default function App() {
           clips,
           sourcePath: firstFile ? pathFor.get(firstFile) : undefined,
         })
+      }
+
+      // clips with pitch/stretch were saved as their base audio: rebuild the
+      // processed buffer once, on open
+      const rebuilt = new Map<string, string>()
+      for (const t of tracks) {
+        for (const c of t.clips) {
+          const pitch = c.pitch ?? 0
+          const stretch = c.stretch ?? 1
+          if (c.kind === 'midi' || (!pitch && stretch === 1)) continue
+          const baseId = c.baseBufferId ?? c.bufferId
+          const base = engine.getBuffer(baseId)
+          if (!base || !window.linha) continue
+          const key = `${baseId}@${pitch}@${stretch}`
+          const done = rebuilt.get(key)
+          if (done) {
+            c.bufferId = done
+            continue
+          }
+          try {
+            const out = await window.linha.audio.transform({
+              data: encodeWav(base),
+              semitones: pitch,
+              stretch,
+            })
+            if (!out.ok) {
+              say(`Clipe voltou ao original: ${out.error}`, true)
+              continue
+            }
+            const bytes = out.bytes.buffer.slice(out.bytes.byteOffset, out.bytes.byteOffset + out.bytes.byteLength)
+            const buf = await engine.decode(bytes as ArrayBuffer)
+            const id = uid('buf')
+            engine.putBuffer(id, buf)
+            putPeaks(id, computePeaks(buf))
+            rebuilt.set(key, id)
+            c.bufferId = id
+          } catch (err) {
+            say(`Transformação não recriada: ${(err as Error).message}`, true)
+          }
+        }
       }
 
       const loaded: Project = {
@@ -1956,6 +2006,123 @@ export default function App() {
   }, [project.tracks.length, say])
 
   /** Split the selected clip at the playhead — the only honest way to isolate a solo. */
+  /**
+   * Apply a per-clip pitch shift and/or time stretch. Everything is derived
+   * from the clip's base buffer, so repeated moves never compound artifacts and
+   * the original audio stays available.
+   */
+  const applyTransform = useCallback(
+    async (opts: { semitones?: number; stretch?: number; reset?: boolean }) => {
+      if (!window.linha) {
+        say('Transformar clipe acontece no app instalado.', true)
+        return
+      }
+      if (!selectedClip) {
+        say('Selecione um clipe primeiro.', true)
+        return
+      }
+      const hit = findClip(projectRef.current.tracks, selectedClip)
+      if (!hit) return
+      const clip = hit.clip
+      if (clip.kind === 'midi') {
+        say('Clipe MIDI não tem áudio para esticar.', true)
+        return
+      }
+      if (busy.current) return
+      const currentPitch = clip.pitch ?? 0
+      const currentStretch = clip.stretch ?? 1
+      const pitch = opts.reset ? 0 : clampPitch(currentPitch + (opts.semitones ?? 0))
+      const stretch = opts.reset ? 1 : clampStretch(currentStretch * (opts.stretch ?? 1))
+      const baseId = clip.baseBufferId ?? clip.bufferId
+      const base = engine.getBuffer(baseId)
+      if (!base) {
+        say('O áudio base deste clipe não está na memória.', true)
+        return
+      }
+      busy.current = true
+      try {
+        const { offset: nextOffset, duration: nextDuration } = relengthClip(clip, stretch)
+        let bufferId = baseId
+        if (pitch !== 0 || stretch !== 1) {
+          const key = `${baseId}@${pitch}@${stretch}`
+          const hitId = transformCache.current.get(key)
+          if (hitId && engine.hasBuffer(hitId)) {
+            bufferId = hitId
+          } else {
+            const res = await window.linha.audio.transform({
+              data: encodeWav(base),
+              semitones: pitch,
+              stretch,
+            })
+            if (!res.ok) {
+              say(res.error, true)
+              return
+            }
+            const bytes = res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength)
+            const buf = await engine.decode(bytes as ArrayBuffer)
+            const newId = uid('buf')
+            engine.putBuffer(newId, buf)
+            putPeaks(newId, computePeaks(buf))
+            transformCache.current.set(key, newId)
+            bufferId = newId
+            if (!res.cached) {
+              say(
+                `Clipe transformado · ${pitch >= 0 ? '+' : ''}${pitch} st · ${stretch.toFixed(2)}× · ${res.engine}`,
+              )
+            }
+          }
+        }
+        commit((p) => ({
+          ...p,
+          tracks: p.tracks.map((t) =>
+            t.id !== hit.track.id
+              ? t
+              : {
+                  ...t,
+                  clips: t.clips.map((c) =>
+                    c.id !== clip.id
+                      ? c
+                      : {
+                          ...c,
+                          bufferId,
+                          baseBufferId: baseId,
+                          pitch,
+                          stretch,
+                          offset: nextOffset,
+                          duration: nextDuration,
+                        },
+                  ),
+                },
+          ),
+        }))
+        const fresh = findClip(projectRef.current.tracks, clip.id)?.clip
+        say(
+          pitch === 0 && stretch === 1
+            ? 'Clipe de volta ao original.'
+            : `Clipe: ${pitch >= 0 ? '+' : ''}${pitch} st · ${stretch.toFixed(2)}× · ${fmtShort(fresh?.duration ?? clip.duration)}`,
+        )
+      } catch (err) {
+        say(`Não consegui transformar: ${(err as Error).message}`, true)
+      } finally {
+        busy.current = false
+      }
+    },
+    [commit, engine, say, selectedClip],
+  )
+
+  const transformClip = useCallback(
+    (opts: { semitones?: number; stretch?: number; reset?: boolean }) => {
+      const run = transformQueue.current.then(() => applyTransform(opts))
+      transformQueue.current = run.then(
+        () => undefined,
+        () => undefined,
+      )
+      return run
+    },
+    [applyTransform],
+  )
+
+
   const splitAtPlayhead = useCallback(() => {
     if (!selectedClip) {
       say('Selecione um clipe primeiro.', true)
@@ -2419,6 +2586,9 @@ export default function App() {
           onComp={promoteComp}
           onOpenMidi={openMidi}
           onAddMidi={addMidiClip}
+          onPitch={(n) => void transformClip({ semitones: n })}
+          onStretch={(f) => void transformClip({ stretch: f })}
+          onTransformReset={() => void transformClip({ reset: true })}
           onPunchToggle={() => patchPunch({ enabled: !project.punch.enabled })}
           onMoveClip={moveClip}
           onSelectClip={selectClip}

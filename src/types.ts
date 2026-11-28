@@ -38,6 +38,10 @@ export type Clip = {
   take: number
   /** the untransformed buffer, so a speed change never compounds */
   baseBufferId?: string
+  /** pitch shift in semitones, applied to the base buffer */
+  pitch?: number
+  /** duration factor (2 = twice as long), pitch preserved */
+  stretch?: number
 }
 
 export type Group = {
@@ -232,6 +236,8 @@ export type SessionFile = {
         name: string
         kind?: 'audio' | 'midi'
         notes?: MidiNote[]
+        pitch?: number
+        stretch?: number
         start: number
         offset: number
         duration: number
@@ -287,6 +293,10 @@ declare global {
       audio: {
         stretch: (opts: { data: Uint8Array; factor: number }) => Promise<
           { ok: true; bytes: Uint8Array; factor: number; cached: boolean } | { ok: false; error: string }
+        >
+        transform: (opts: { data: Uint8Array; semitones: number; stretch: number }) => Promise<
+          | { ok: true; bytes: Uint8Array; semitones: number; stretch: number; cached: boolean; engine: string }
+          | { ok: false; error: string }
         >
         export: (opts: { bytes: Uint8Array; name: string; path?: string }) => Promise<
           { path: string; size: number } | null

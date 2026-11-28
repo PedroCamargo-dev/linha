@@ -128,6 +128,25 @@ A régua aceita mudanças de andamento e de compasso ao longo da música:
 
 Cada marcador começa um **compasso novo**, então a régua nunca acumula resto de batida.
 
+## Tom e duração por clipe
+
+Com um clipe selecionado, a barra de edição tem:
+
+- **tom −1 / tom +1** — muda o tom em semitons, mantendo a duração
+- **esticar ÷1,5 / ×1,5** — muda a duração, mantendo o tom
+- **original** — volta ao áudio de origem
+
+O processamento é feito pelo ffmpeg com **Rubber Band** (queda para `asetrate` +`atempo`
+quando o build não tem o filtro), sempre a partir do **áudio base**: mudar de novo não
+acumula artefato. O clipe mostra `+3st 1.50×` no cabeçalho. O `.linha` guarda só o áudio
+base mais `pitch`/`stretch` — o processado é recriado ao abrir.
+
+Medido: 440 Hz → **881,1 Hz** com +12 st (2,000 s), **220,1 Hz** com −12 st (2,000 s),
+**440,0 Hz em 3,000 s** com 1,5×, e **880,0 Hz em 3,000 s** com os dois.
+
+Limites: o áudio entregue ao ffmpeg é 16-bit; o esticado só existe em estéreo; sem
+Rubber Band a qualidade cai para o encadeamento asetrate/atempo.
+
 ## Sidechain (ducking)
 
 Cada canal tem um **compressor de insert** com detector externo. No painel **C** do canal:

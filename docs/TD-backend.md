@@ -239,6 +239,30 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F19 — Tom e time-stretch por clipe — **implementado**
+
+`Clip.pitch` (semitons) e `Clip.stretch` (fator de duração). `electron/audiofx.cjs` ganhou
+`transform()`: Rubber Band (`pitch=2^(n/12)`, `tempo=1/stretch`) com plano B
+`asetrate → aresample → atempo` encadeado, cache em disco por hash dos bytes + parâmetros
+(salgado com versão, para uma mudança de algoritmo não servir arquivo velho).
+
+Onde o ffmpeg devolve alguns milissegundos a menos, `fitFrames` reescreve o RIFF com
+exatamente `frames × stretch` de PCM — sem isso o clipe ficava 12 ms mais longo que o áudio
+e o encaixe no compasso derrapava. A reescrita é chunk-aware (o ffmpeg emite `LIST/INFO`).
+
+`Clip.offset/duration` vivem no buffer já esticado; `relengthClip` converte pelo buffer base
+(5 testes), então esticar duas vezes não deriva. O `.linha` guarda o áudio base + parâmetros
+e `applySessionFile` recria o processado ao abrir (medido: reabrir manteve 22,5 s e 195 Hz).
+
+Medido com um tom de 2 s/440 Hz: +12 st → 881,11 Hz em 2,000 s; −12 st → 220,07 Hz em
+2,000 s; 1,5× → 440,00 Hz em 3,000 s; +12 e 1,5× → 880,00 Hz em 3,000 s. No app: 12 cliques
+seguidos em "tom +1" serializam e chegam a +12 (6,6 s); ×1,5 leva 15 s para 22,5 s; o stem
+do baixo vai de 97,5 Hz para 195,0 Hz e de 15,15 s para 22,65 s, e continua assim depois de
+salvar e reabrir.
+
+Falta: transformação não destrutiva com waveform própria durante o arrasto, formantes
+preservados como opção explícita, processamento em 32-bit e preview em tempo real.
+
 ### F18 — Sidechain — **implementado (compressor com detector externo)**
 
 Web Audio não tem entrada lateral: `DynamicsCompressorNode` só mede o próprio sinal. A

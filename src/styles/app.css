@@ -2362,3 +2362,14 @@
   line-height: 1.5;
   color: var(--chalk-3);
 }
+
+.xf {
+  margin-left: 6px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, var(--c2) 55%, transparent);
+  border-radius: 2px;
+  color: var(--c2);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 7.5px;
+  letter-spacing: 0.02em;
+}
