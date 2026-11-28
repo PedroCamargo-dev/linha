@@ -62,6 +62,8 @@ export type Clip = {
   /** fade in/out in seconds; absent means the 4 ms de-click (or 10 ms at a comp seam) */
   fadeIn?: number
   fadeOut?: number
+  /** which channel of the track this clip feeds (0-based), for multichannel tracks */
+  channel?: number
 }
 
 export type Group = {
@@ -159,6 +161,10 @@ export type Track = {
   automation?: Envelope[]
   /** comped ranges: which take plays where */
   comp?: CompRegion[]
+  /** channel layout of this track: 1, 2, 4 or 6 */
+  channels?: number
+  /** one pan per stereo pair, front first */
+  pans?: number[]
   /** the synth used to play this channel's MIDI clips */
   instrument?: Instrument
   /** insert compressor; with `from` set, its detector is a sidechain */
@@ -251,6 +257,8 @@ export type SessionFile = {
       sends?: Send[]
       instrument?: Instrument
       compressor?: Compressor
+      channels?: number
+      pans?: number[]
       clips: Array<{
         id: string
         name: string
@@ -260,6 +268,7 @@ export type SessionFile = {
         pitch?: number
         fadeIn?: number
         fadeOut?: number
+        channel?: number
         stretch?: number
         start: number
         offset: number

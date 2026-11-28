@@ -20,7 +20,12 @@ export function scheduleNote(
   at: number,
   dur: number,
   velocity: number,
-  opts: { gainCurve?: Array<{ time: number; value: number }>; cutoff?: number } = {},
+  opts: {
+    gainCurve?: Array<{ time: number; value: number }>
+    cutoff?: number
+    /** input index on `dest`, for a ChannelMerger used by multichannel tracks */
+    destInput?: number
+  } = {},
 ): NoteNodes {
   const osc = ctx.createOscillator()
   osc.type = inst.wave
@@ -67,7 +72,7 @@ export function scheduleNote(
 
   osc.connect(filter)
   filter.connect(gain)
-  gain.connect(dest)
+  gain.connect(dest, 0, Math.max(0, Math.round(opts.destInput ?? 0)))
   osc.start(at)
   osc.stop(at + dur + 0.02)
   return { osc, gain, filter }

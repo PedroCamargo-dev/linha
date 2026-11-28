@@ -6,6 +6,7 @@ import { scheduleAudioClip } from '../lib/clip'
 import { reaches } from '../lib/routing'
 import { envelopeValueAt } from '../lib/envelope'
 import { beatTicks } from '../lib/tempo'
+import { clipChannelOf, layoutOf, pairCount, panForPair } from '../lib/channels'
 import {
   createSidechainNode,
   DEFAULT_COMPRESSOR,
@@ -39,6 +40,11 @@ type TrackNodes = {
   scPre?: boolean
   pan: StereoPannerNode
   analyser: AnalyserNode
+  /** multichannel tracks feed sources into this merger instead of `pre` */
+  merger?: ChannelMergerNode
+  /** downmix used for monitoring and metering a wide track */
+  monitor?: GainNode
+  channels?: number
 }
 
 export { envelopeValueAt } from '../lib/envelope'
@@ -146,6 +152,8 @@ export class Engine {
   private clickBuffer: AudioBuffer | null = null
   private accentBuffer: AudioBuffer | null = null
   private captureModule: Promise<void> | null = null
+  /** one panner per stereo pair of a wide track */
+  private panners = new Map<string, StereoPannerNode>()
   private sidechainLoading: Promise<void> | null = null
   private sidechainReady = false
   /** last gain reduction reported by each compressor, in dB */
@@ -258,6 +266,21 @@ export class Engine {
 
     for (const t of state.tracks) {
       let n = this.nodes.get(t.id)
+      const channels = layoutOf(t.channels)
+      if (n && n.channels !== channels) {
+        // the layout changed: rebuild this track's graph
+        n.merger?.disconnect()
+        n.monitor?.disconnect()
+        n.pan.disconnect()
+        n.analyser.disconnect()
+        n.comp?.disconnect()
+        n.makeup?.disconnect()
+        n.pre.disconnect()
+        n.gate.disconnect()
+        n.input.disconnect()
+        this.nodes.delete(t.id)
+        n = undefined
+      }
       if (!n) {
         const pre = this.ctx.createGain()
         pre.gain.value = 1
@@ -267,6 +290,44 @@ export class Engine {
         const analyser = this.ctx.createAnalyser()
         analyser.fftSize = 256
         analyser.smoothingTimeConstant = 0.6
+
+        if (channels > 2) {
+          // wide track: sources are merged by channel, the fader runs at full
+          // width and each stereo pair gets its own panner
+          const merger = this.ctx.createChannelMerger(channels)
+          const splitter = this.ctx.createChannelSplitter(channels)
+          const merged = this.ctx.createChannelMerger(channels)
+          const monitor = this.ctx.createGain()
+          merger.connect(pre)
+          pre.connect(gate)
+          gate.connect(input)
+          input.connect(splitter)
+          for (let pair = 0; pair < pairCount(channels); pair++) {
+            // a splitter has one output per channel; a 2-channel merger rebuilds
+            // the stereo pair before the panner
+            const pairMerge = this.ctx.createChannelMerger(2)
+            splitter.connect(pairMerge, pair * 2, 0)
+            splitter.connect(pairMerge, pair * 2 + 1, 1)
+            const panner = this.ctx.createStereoPanner()
+            panner.pan.value = panForPair(t.pans, pair, t.pan)
+            pairMerge.connect(panner)
+            const panSplit = this.ctx.createChannelSplitter(2)
+            panner.connect(panSplit)
+            panSplit.connect(merged, 0, pair * 2)
+            panSplit.connect(merged, 1, pair * 2 + 1)
+            this.panners.set(`${t.id}:${pair}`, panner)
+          }
+          if (channels % 2 === 1) {
+            const last = channels - 1
+            splitter.connect(merged, last, last)
+          }
+          merged.connect(monitor)
+          monitor.connect(analyser)
+          analyser.connect(this.master)
+          // a wide track is monitored through the browser's downmix
+          n = { pre, gate, input, pan, analyser, merger, monitor, channels }
+          this.nodes.set(t.id, n)
+        } else {
         pre.connect(gate)
         gate.connect(input)
         if (this.sidechainReady) {
@@ -286,9 +347,11 @@ export class Engine {
         }
         pan.connect(analyser)
         analyser.connect(this.master)
+        n.channels = channels
         this.nodes.set(t.id, n)
+        }
       }
-      this.applyCompressor(t, n)
+      if (channels <= 2) this.applyCompressor(t, n)
       const audible = !t.mute && (!anySolo || t.solo)
       n.gate.gain.setTargetAtTime(audible ? 1 : 0, this.ctx.currentTime, 0.012)
 
@@ -302,6 +365,12 @@ export class Engine {
       }
       if (!(panEnv && panEnv.points.length > 1 && playingEnvelopes)) {
         n.pan.pan.setTargetAtTime(t.pan, this.ctx.currentTime, 0.012)
+        if (channels > 2) {
+          for (let pair = 0; pair < pairCount(channels); pair++) {
+            const panner = this.panners.get(`${t.id}:${pair}`)
+            if (panner) panner.pan.setTargetAtTime(panForPair(t.pans, pair, t.pan), this.ctx.currentTime, 0.012)
+          }
+        }
       }
     }
 
@@ -313,9 +382,12 @@ export class Engine {
         n.comp?.disconnect()
         n.makeup?.disconnect()
         n.pan.disconnect()
+        n.merger?.disconnect()
+        n.monitor?.disconnect()
         n.analyser.disconnect()
         this.nodes.delete(id)
         this.reduction.delete(id)
+        for (const key of [...this.panners.keys()]) if (key.startsWith(`${id}:`)) this.panners.delete(key)
       }
     }
 
@@ -698,7 +770,8 @@ export class Engine {
     if (!buffer) return
     const src = scheduleAudioClip({
       ctx: this.ctx,
-      dest: nodes.pre,
+      dest: nodes.merger ?? nodes.pre,
+      destInput: nodes.merger ? clipChannelOf(clip, layoutOf(nodes.channels)) : 0,
       buffer,
       clip,
       slice,
@@ -768,7 +841,11 @@ export class Engine {
         ctxAt: atTime,
       })
       const cutoff = ccCutoff(clip.cc, inst.cutoff, note.start)
-      this.playNote(note.pitch, at, dur, note.velocity, inst, nodes, { gainCurve, cutoff })
+      this.playNote(note.pitch, at, dur, note.velocity, inst, nodes, {
+        gainCurve,
+        cutoff,
+        destInput: nodes.merger ? clipChannelOf(clip, layoutOf(nodes.channels)) : 0,
+      })
       this.midiLog.push({
         id: note.id,
         pitch: note.pitch,
@@ -789,9 +866,22 @@ export class Engine {
     velocity: number,
     inst: Instrument,
     nodes: TrackNodes,
-    opts: { gainCurve?: Array<{ time: number; value: number }>; cutoff?: number } = {},
+    opts: {
+      gainCurve?: Array<{ time: number; value: number }>
+      cutoff?: number
+      destInput?: number
+    } = {},
   ) {
-    const { osc, gain, filter } = scheduleNote(this.ctx, nodes.pre, inst, pitch, at, dur, velocity, opts)
+    const { osc, gain, filter } = scheduleNote(
+      this.ctx,
+      nodes.merger ?? nodes.pre,
+      inst,
+      pitch,
+      at,
+      dur,
+      velocity,
+      opts,
+    )
     this.midiSources.push(osc)
     osc.onended = () => {
       try {

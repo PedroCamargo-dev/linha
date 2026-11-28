@@ -4,6 +4,7 @@ import { envelopeValueAt } from './envelope'
 import { ccCutoff, ccGainCurve, DEFAULT_INSTRUMENT } from './midi'
 import { reaches } from './routing'
 import { scheduleNote } from './synth'
+import { clipChannelOf, layoutOf, pairCount, panForPair } from './channels'
 import { slicesFor } from './takes'
 import {
   createSidechainNode,
@@ -31,8 +32,11 @@ type Chain = {
   pre: GainNode
   gate: GainNode
   input: GainNode
-  comp: AudioWorkletNode
+  comp?: AudioWorkletNode
   pan: StereoPannerNode
+  /** wide tracks merge sources by channel and pan per pair */
+  merger?: ChannelMergerNode
+  channels: number
 }
 
 function applyAutomation(
@@ -68,7 +72,13 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
   const from = Math.max(0, req.range?.from ?? 0)
   const to = req.range ? Math.max(from, req.range.to) : Math.max(0.01, req.duration)
   const seconds = Math.max(0.01, to - from + tail)
-  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate)
+  const projectChannels = Math.max(
+    2,
+    ...project.tracks
+      .filter((t) => scope.type === 'mix' || t.id === scope.trackId)
+      .map((t) => layoutOf(t.channels)),
+  )
+  const ctx = new OfflineAudioContext(projectChannels, Math.ceil(seconds * sampleRate), sampleRate)
   // the insert compressor lives in a worklet, both live and offline
   await ensureSidechainModule(ctx)
 
@@ -97,26 +107,55 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
     // detector of a sidechain or the destination of a send.
     const toMaster = scope.type === 'track' ? isTarget : audible
 
+    const channels = layoutOf(track.channels)
     const pre = ctx.createGain()
     const gate = ctx.createGain()
     const input = ctx.createGain()
     const pan = ctx.createStereoPanner()
-    const comp = createSidechainNode(ctx, track.compressor ?? DEFAULT_COMPRESSOR)
-    const makeup = ctx.createGain()
-    pre.connect(gate)
-    gate.connect(input)
-    input.connect(comp)
-    comp.connect(makeup)
-    makeup.connect(pan)
-    if (toMaster) pan.connect(master)
     gate.gain.value = 1
-
     const volEnv = track.automation?.find((e) => e.param === 'volume')
     const panEnv = track.automation?.find((e) => e.param === 'pan')
-    applyAutomation(input.gain, volEnv?.points ?? [], track.volume, from)
-    applyAutomation(pan.pan, panEnv?.points ?? [], track.pan, from)
 
-    chains.set(track.id, { pre, gate, input, comp, pan })
+    if (channels > 2) {
+      const merger = ctx.createChannelMerger(channels)
+      const splitter = ctx.createChannelSplitter(channels)
+      const merged = ctx.createChannelMerger(channels)
+      merger.connect(pre)
+      pre.connect(gate)
+      gate.connect(input)
+      input.connect(splitter)
+      for (let pair = 0; pair < pairCount(channels); pair++) {
+        const pairMerge = ctx.createChannelMerger(2)
+        splitter.connect(pairMerge, pair * 2, 0)
+        splitter.connect(pairMerge, pair * 2 + 1, 1)
+        const panner = ctx.createStereoPanner()
+        panner.pan.value = panForPair(track.pans, pair, track.pan)
+        pairMerge.connect(panner)
+        const panSplit = ctx.createChannelSplitter(2)
+        panner.connect(panSplit)
+        panSplit.connect(merged, 0, pair * 2)
+        panSplit.connect(merged, 1, pair * 2 + 1)
+      }
+      if (channels % 2 === 1) {
+        const last = channels - 1
+        splitter.connect(merged, last, last)
+      }
+      if (toMaster) merged.connect(master)
+      applyAutomation(input.gain, volEnv?.points ?? [], track.volume, from)
+      chains.set(track.id, { pre, gate, input, pan, merger, channels })
+    } else {
+      const comp = createSidechainNode(ctx, track.compressor ?? DEFAULT_COMPRESSOR)
+      const makeup = ctx.createGain()
+      pre.connect(gate)
+      gate.connect(input)
+      input.connect(comp)
+      comp.connect(makeup)
+      makeup.connect(pan)
+      if (toMaster) pan.connect(master)
+      applyAutomation(input.gain, volEnv?.points ?? [], track.volume, from)
+      applyAutomation(pan.pan, panEnv?.points ?? [], track.pan, from)
+      chains.set(track.id, { pre, gate, input, comp, pan, channels })
+    }
     rendered.push(track)
   }
 
@@ -145,7 +184,7 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
     const comp = track.compressor
     if (!chain || !comp?.enabled || !comp.from) continue
     const src = chains.get(comp.from)
-    if (!src) continue
+    if (!src || !chain.comp) continue
     setSidechainParams(chain.comp, comp)
     ;(comp.preFader ? src.pre : src.input).connect(chain.comp, 0, 1)
   }
@@ -171,10 +210,20 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
             timelineFrom: from,
             ctxAt: 0,
           })
-          scheduleNote(ctx, chain.pre, inst, note.pitch, noteFrom - from, noteTo - noteFrom, note.velocity, {
-            gainCurve,
-            cutoff: ccCutoff(clip.cc, inst.cutoff, note.start),
-          })
+          scheduleNote(
+            ctx,
+            chain.merger ?? chain.pre,
+            inst,
+            note.pitch,
+            noteFrom - from,
+            noteTo - noteFrom,
+            note.velocity,
+            {
+              gainCurve,
+              cutoff: ccCutoff(clip.cc, inst.cutoff, note.start),
+              destInput: chain.merger ? clipChannelOf(clip, layoutOf(chain.channels)) : 0,
+            },
+          )
         }
         continue
       }
@@ -182,7 +231,8 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
       if (!buffer) continue
       scheduleAudioClip({
         ctx,
-        dest: chain.pre,
+        dest: chain.merger ?? chain.pre,
+        destInput: chain.merger ? clipChannelOf(clip, layoutOf(chain.channels)) : 0,
         buffer,
         clip,
         slice,

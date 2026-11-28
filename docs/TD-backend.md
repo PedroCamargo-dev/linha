@@ -239,6 +239,23 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F25 — Multicanal por faixa — **implementado (1/2/4/6)**
+
+`Track.channels` + `Track.pans` (um pan por par) e `Clip.channel` (índice de destino). Acima de
+2 canais o grafo vira: fontes → `ChannelMerger(N)` → pré → gate → fader → `ChannelSplitter(N)`
+→ por par um `ChannelMerger(2)` + `StereoPanner` → `ChannelMerger(N)` final → downmix de
+monitoração. O compressor fica fora (worklet é estéreo). O render usa o mesmo desenho e um
+`OfflineAudioContext(N)`, e o WAV passou a escrever até 8 canais.
+
+Medido: faixa 4.0 com quatro clipes (um tom por canal) → WAV de 4 canais, 220/330/440/550 Hz
+em cada canal, RMS 0,2473 nos quatro; com `pans = [0, -1]` o canal 4 fica **zero** e o canal 3
+soma os dois tons (RMS 0,3496, pico 0,689 ≈ 2×0,35). O pan por par, o canal do clipe e a
+contagem de canais persistem no `.linha` (reabrir devolveu `{channels:4, pans:[0,-0.6],
+clipChannel:2}`).
+
+Falta: layout 5.1 discreto (center/LFE), envios por par (`Send.toPair`), medidor por canal e
+downmix com coeficientes escolhidos em vez do padrão do navegador.
+
 ### F24 — Gravação de MIDI por entrada — **implementado**
 
 `navigator.requestMIDIAccess` com a permissão `midi` concedida no processo principal

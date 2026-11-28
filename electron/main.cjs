@@ -158,6 +158,8 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
       automation: t.automation || [],
       instrument: t.instrument || null,
       compressor: t.compressor || null,
+      channels: t.channels || 2,
+      pans: t.pans || [],
       clips: (t.clips || []).map((c) => ({
         id: c.id,
         name: c.name,
@@ -172,6 +174,7 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
         stretch: c.stretch || 1,
         fadeIn: c.fadeIn || 0,
         fadeOut: c.fadeOut || 0,
+        channel: c.channel || 0,
         file: c.buffer ? `./${base}.audio/${written.get(c.buffer) || ''}` : null,
       })),
     })),

@@ -159,6 +159,23 @@ Medido: 440 Hz → **881,1 Hz** com +12 st (2,000 s), **220,1 Hz** com −12 st 
 Limites: o áudio entregue ao ffmpeg é 16-bit; o esticado só existe em estéreo; sem
 Rubber Band a qualidade cai para o encadeamento asetrate/atempo.
 
+## Multicanal
+
+Cada faixa pode ser **mono/estéreo, 4.0 ou 6 canais (3 pares)**, no painel **envios e
+dinâmica → multicanal**:
+
+- os clipes da faixa são distribuídos por canal: 1/2 vão para a frente, 3/4 para o par
+  traseiro, 5/6 para um terceiro par
+- cada par tem o **seu pan** (frente usa o pan do strip, traseiro tem controle próprio)
+- o fader e o mudo/solo valem para os N canais; o compressor fica de fora em faixas largas
+  (ele é estéreo)
+- a monitoração passa pelo downmix do navegador; o render offline grava o arquivo com o
+  número de canais da maior faixa
+
+Medido: uma faixa 4.0 com quatro clipes, um tom por canal, gera um WAV de **4 canais** com
+220/330/440/550 Hz em cada um (RMS 0,2473 igual); com o pan traseiro em L, o quarto canal fica
+**silencioso** e o terceiro recebe os dois tons (RMS 0,3496).
+
 ## Sidechain (ducking)
 
 Cada canal tem um **compressor de insert** com detector externo. No painel **C** do canal:

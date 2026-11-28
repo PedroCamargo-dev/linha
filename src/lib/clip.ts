@@ -14,6 +14,8 @@ export type ClipWindow = { from: number; to: number; compStart: boolean; compEnd
 export function scheduleAudioClip(args: {
   ctx: BaseAudioContext
   dest: AudioNode
+  /** input index on `dest`, for a ChannelMerger used by multichannel tracks */
+  destInput?: number
   buffer: AudioBuffer
   clip: Clip
   slice?: ClipWindow
@@ -26,6 +28,7 @@ export function scheduleAudioClip(args: {
   now?: number
 }): AudioBufferSourceNode | null {
   const { ctx, dest, buffer, clip, slice, fromPos, atTime, end } = args
+  const destInput = Math.max(0, Math.round(args.destInput ?? 0))
   const now = args.now ?? ctx.currentTime
   const clipStart = slice ? slice.from : clip.start
   const clipEnd = slice ? slice.to : clip.start + clip.duration
@@ -63,7 +66,7 @@ export function scheduleAudioClip(args: {
     fade.gain.setValueAtTime(1, t0 + (posEnd - posStart))
   }
   src.connect(fade)
-  fade.connect(dest)
+  fade.connect(dest, 0, destInput)
   src.start(t0, offset, duration)
   return src
 }

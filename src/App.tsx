@@ -46,6 +46,7 @@ import type {
 import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/wav'
 import { measureBuffer, measureRange, renderProject } from './lib/render'
 import { DEFAULT_COMPRESSOR } from './lib/sidechain'
+import { layoutName, layoutOf, panForPair } from './lib/channels'
 import { MidiRecorder, type CapturedNote } from './lib/midiRecorder'
 import { exportRangeOf } from './lib/range'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
@@ -1258,6 +1259,7 @@ export default function App() {
             stretch: c.stretch ?? 1,
             fadeIn: c.fadeIn,
             fadeOut: c.fadeOut,
+            channel: c.channel ?? 0,
           })
         }
         const firstFile = t.clips.find((c) => c.file)?.file
@@ -3371,6 +3373,93 @@ export default function App() {
                     {comp.from
                       ? 'O sinal do detector só abre o compressor: ele não vai para a saída.'
                       : 'Sem fonte externa, o compressor escuta o próprio canal.'}
+                  </span>
+                </div>
+              )
+            })()}
+
+            {(() => {
+              const channels = layoutOf(sendPanelTrack.channels)
+              const clip = selectedClip
+                ? sendPanelTrack.clips.find((c) => c.id === selectedClip)
+                : undefined
+              return (
+                <div className="compblock">
+                  <div className="comphead">
+                    <span className="caps">multicanal</span>
+                    <span className="comprd">{layoutName(channels)}</span>
+                  </div>
+                  <label className="comprow">
+                    <span className="caps">canais</span>
+                    <select
+                      value={channels}
+                      onChange={(e) => updateTrack(sendPanelTrack.id, { channels: Number(e.target.value) })}
+                      aria-label="Canais desta faixa"
+                    >
+                      <option value={2}>2 · estéreo</option>
+                      <option value={4}>4 · quadrafônico</option>
+                      <option value={6}>6 · 3 pares</option>
+                    </select>
+                  </label>
+                  {channels >= 4 && (
+                    <label className="comprow">
+                      <span className="caps">pan trás</span>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.01}
+                        value={panForPair(sendPanelTrack.pans, 1, 0)}
+                        onChange={(e) =>
+                          updateTrack(sendPanelTrack.id, {
+                            pans: [panForPair(sendPanelTrack.pans, 0, sendPanelTrack.pan), Number(e.target.value)],
+                          })
+                        }
+                        aria-label="Panorama do par traseiro"
+                      />
+                      <span className="db">
+                        {panForPair(sendPanelTrack.pans, 1, 0) === 0
+                          ? 'C'
+                          : panForPair(sendPanelTrack.pans, 1, 0) < 0
+                            ? `L${Math.round(-panForPair(sendPanelTrack.pans, 1, 0) * 100)}`
+                            : `R${Math.round(panForPair(sendPanelTrack.pans, 1, 0) * 100)}`}
+                      </span>
+                    </label>
+                  )}
+                  {clip && channels > 2 && clip.kind !== 'midi' && (
+                    <label className="comprow">
+                      <span className="caps">canal do clipe</span>
+                      <select
+                        value={clip.channel ?? 0}
+                        onChange={(e) =>
+                          commit((p) => ({
+                            ...p,
+                            tracks: p.tracks.map((t) =>
+                              t.id !== sendPanelTrack.id
+                                ? t
+                                : {
+                                    ...t,
+                                    clips: t.clips.map((c) =>
+                                      c.id === clip.id ? { ...c, channel: Number(e.target.value) } : c,
+                                    ),
+                                  },
+                            ),
+                          }))
+                        }
+                        aria-label="Canal de destino do clipe selecionado"
+                      >
+                        {Array.from({ length: channels }, (_, i) => (
+                          <option key={i} value={i}>
+                            canal {i + 1}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <span className="compnote">
+                    O clipe do canal 1/2 vai para a frente e 3/4 para o par traseiro (5/6 formam um
+                    terceiro par), cada par com seu pan. O compressor é estéreo, então fica fora de
+                    faixas largas. Não há tratamento discreto de center/LFE.
                   </span>
                 </div>
               )
