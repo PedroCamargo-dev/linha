@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Engine } from '../audio/engine'
 
 type Props = {
@@ -12,6 +12,8 @@ type Props = {
   beatsPerBar: number
   loopOn: boolean
   metroOn: boolean
+  detecting: boolean
+  onDetectTempo: () => void
   zoom: number
   device: string
   devices: MediaDeviceInfo[]
@@ -51,6 +53,8 @@ export function Transport({
   beatsPerBar,
   loopOn,
   metroOn,
+  detecting,
+  onDetectTempo,
   zoom,
   device,
   devices,
@@ -153,16 +157,17 @@ export function Transport({
         </div>
 
         <div className="tbpm">
-          <input
-            className="bpmfield mono"
-            value={bpm}
-            onChange={(e) => {
-              const v = Number(e.target.value.replace(/\D/g, ''))
-              if (v >= 30 && v <= 300) onBpm(v)
-            }}
-            aria-label="Andamento em BPM"
-          />
+          <BpmField bpm={bpm} onBpm={onBpm} />
           <span>BPM</span>
+          <button
+            className="syncbtn"
+            onClick={onDetectTempo}
+            disabled={detecting}
+            title="Detectar o andamento da música (aplica só com 80% de confiança)"
+            aria-label="Detectar andamento da música"
+          >
+            {detecting ? '…' : 'sinc'}
+          </button>
           <select
             className="sigsel mono"
             value={beatsPerBar}
@@ -269,6 +274,57 @@ export function Transport({
         </div>
       </div>
     </footer>
+  )
+}
+
+const fmtBpm = (v: number) => String(Math.round(v * 10) / 10)
+
+/**
+ * A controlled number field that lets you actually type. The project value is
+ * only committed on Enter/blur; rejecting intermediate values on every
+ * keystroke would snap the field back and make 128 impossible to replace.
+ */
+function BpmField({ bpm, onBpm }: { bpm: number; onBpm: (v: number) => void }) {
+  const [draft, setDraft] = useState(fmtBpm(bpm))
+  const [focused, setFocused] = useState(false)
+  const cancel = useRef(false)
+
+  useEffect(() => {
+    if (!focused) setDraft(fmtBpm(bpm))
+  }, [bpm, focused])
+
+  const commit = () => {
+    const v = Number(draft.replace(',', '.'))
+    if (Number.isFinite(v) && v >= 30 && v <= 300) onBpm(Math.round(v * 10) / 10)
+    else setDraft(fmtBpm(bpm))
+  }
+
+  return (
+    <input
+      className="bpmfield mono"
+      value={draft}
+      inputMode="decimal"
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setDraft(e.target.value.replace(/[^\d.,]/g, '').replace(',', '.'))}
+      onBlur={() => {
+        setFocused(false)
+        if (cancel.current) {
+          cancel.current = false
+          setDraft(fmtBpm(bpm))
+          return
+        }
+        commit()
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        if (e.key === 'Escape') {
+          cancel.current = true
+          e.currentTarget.blur()
+        }
+      }}
+      aria-label="Andamento em BPM"
+      title="Andamento — digite e pressione Enter"
+    />
   )
 }
 

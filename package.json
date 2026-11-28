@@ -5,6 +5,12 @@
   "description": "DAW livre: separe stems com Demucs e toque por cima.",
   "private": true,
   "license": "MIT",
+  "author": {
+    "name": "Linha DAW",
+    "email": "contato@linhadawer.com",
+    "url": "https://linhadawer.com"
+  },
+  "homepage": "https://linhadawer.com",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -12,6 +18,7 @@
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "vite build && electron .",
+    "dist": "npm run build && electron-builder",
     "dist:linux": "npm run build && electron-builder --linux",
     "dist:win": "npm run build && electron-builder --win",
     "typecheck": "tsc --noEmit",
@@ -47,10 +54,13 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb",
+        "rpm"
       ],
       "category": "Audio",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "maintainer": "Linha DAW <contato@linhadawer.com>"
     },
     "win": {
       "target": [

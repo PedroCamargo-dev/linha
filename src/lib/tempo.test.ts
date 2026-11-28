@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barsBeatsAt, beatTicks, bpmAt, snapStepAt, tempoSegments } from './tempo'
+import { barsBeatsAt, beatTicks, bpmAt, snapStepAt, tempoPointAt, tempoSegments } from './tempo'
 
 const project = {
   bpm: 120,
@@ -67,5 +67,38 @@ describe('tempo map', () => {
       [0, 4],
       [4, Infinity],
     ])
+  })
+
+  it('names the marker that opened each segment, including the last one', () => {
+    expect(tempoSegments(project).map((s) => s.pointId)).toEqual(['a', 'b'])
+  })
+})
+
+describe('tempoPointAt', () => {
+  const marked = {
+    bpm: 100,
+    beatsPerBar: 4,
+    tempoMap: [
+      { id: 'zero', time: 0, bpm: 96, beatsPerBar: 4 },
+      { id: 'two', time: 12, bpm: 140, beatsPerBar: 4 },
+    ],
+  }
+
+  it('devolve o marcador vigente para o BPM do campo seguir o playhead', () => {
+    expect(tempoPointAt(marked, 0)?.id).toBe('zero')
+    expect(tempoPointAt(marked, 11.9)?.id).toBe('zero')
+    expect(tempoPointAt(marked, 12)?.id).toBe('two')
+    expect(tempoPointAt(marked, 90)?.id).toBe('two')
+  })
+
+  it('devolve null antes do primeiro marcador: aí quem manda é a sessão', () => {
+    const late = { bpm: 100, beatsPerBar: 4, tempoMap: [{ id: 'x', time: 6, bpm: 140, beatsPerBar: 4 }] }
+    expect(tempoPointAt(late, 0)).toBeNull()
+    expect(tempoPointAt(late, 5.99)).toBeNull()
+    expect(tempoPointAt(late, 6)?.id).toBe('x')
+  })
+
+  it('sem marcadores, a sessão responde por tudo', () => {
+    expect(tempoPointAt({ bpm: 128, beatsPerBar: 4, tempoMap: [] }, 30)).toBeNull()
   })
 })

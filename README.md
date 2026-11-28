@@ -130,13 +130,25 @@ quiser, para **monitorar** (`MON`). A monitoração vem desligada para não dar 
 A régua aceita mudanças de andamento e de compasso ao longo da música:
 
 - `Y` marca uma mudança **no playhead** — o marcador aparece na régua com o BPM
-- com o playhead em cima de um marcador, o campo **BPM** e o seletor **x/4** editam
-  aquele marcador (fora dele, editam a sessão)
+- o campo **BPM** edita exatamente o andamento que ele mostra: o marcador vigente no
+  playhead; se nenhum marcador começou ainda, a sessão. O seletor **x/4**, na posição de um
+  marcador, edita aquele marcador
 - arraste o marcador para mover; clique direito remove
 - a **grade**, o **metrônomo**, o **snap** e o contador `compasso.batido.tick` seguem o
   andamento vigente na posição, não o da sessão
 
 Cada marcador começa um **compasso novo**, então a régua nunca acumula resto de batida.
+
+### Sincronizar com a música
+
+O botão **sinc**, ao lado do BPM, escuta as faixas (priorizando bumbo/caixa) e detecta o
+andamento e onde cai o primeiro tempo. Ele só altera a sessão com **pelo menos 80% de
+confiança** — abaixo disso avisa no rodapé e deixa o BPM como está, porque um andamento
+errado moveria toda a grade, o metrônomo e o snap. Quando aceita, grava o BPM e um marcador
+no primeiro tempo num único passo de desfazer.
+
+Na primeira vez que o metrônomo é ligado numa sessão ainda em 128 BPM, a detecção roda
+sozinha, com a mesma exigência de 80%; um andamento já ajustado à mão nunca é sobrescrito.
 
 ## Fades por clipe
 

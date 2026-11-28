@@ -42,7 +42,7 @@
 .session {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
   min-width: 0;
   flex: none;
   max-width: 320px;
@@ -103,6 +103,16 @@
   align-items: center;
   gap: 8px;
   flex: none;
+  margin-left: auto;
+}
+
+/* one hairline between the utilities and the file actions */
+.asep {
+  width: 1px;
+  height: 16px;
+  flex: none;
+  background: var(--line);
+  margin: 0 2px;
 }
 
 .btn {
@@ -360,43 +370,46 @@
 }
 
 .cable {
-  margin: 9px -11px 0 21px;
+  margin: 9px -11px 0 19px;
   height: 9px;
   display: flex;
   align-items: center;
-  gap: 0;
   flex: none;
 }
 .cable i {
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid var(--line-3);
+  width: 7px;
+  height: 7px;
+  border: 1.25px solid var(--line-3);
   border-radius: 50%;
   flex: none;
-  opacity: 0.75;
+  opacity: 0.65;
   transition: opacity 200ms var(--ease), background 200ms var(--ease), border-color 200ms var(--ease);
 }
-.cable span {
+.cable .wire {
   flex: 1;
-  height: 1.8px;
-  opacity: 0.55;
-  transition: opacity 260ms var(--ease), transform 320ms var(--ease);
-  transform-origin: left center;
+  height: 9px;
+  min-width: 0;
+  margin: 0 -3px;
+  overflow: visible;
+}
+.cable .wire path {
+  fill: none;
+  stroke-width: 1.1;
+  stroke-dasharray: 102;
+  stroke-dashoffset: 0;
+  opacity: 0.4;
+  vector-effect: non-scaling-stroke;
+  transition: opacity 220ms var(--ease);
 }
 .cable.armed i {
   opacity: 1;
 }
-.cable.armed span {
-  opacity: 1;
-  animation: cablerun 460ms var(--ease);
+.cable.armed .wire path {
+  opacity: 0.9;
+  animation: cabledraw 520ms var(--ease) both;
 }
-.cable.live span {
+.cable.live .wire path {
   animation: cablepulse 1200ms ease-in-out infinite;
-}
-@keyframes cablerun {
-  from {
-    transform: scaleX(0.02);
-  }
 }
 @keyframes cablepulse {
   0%,
@@ -435,6 +448,10 @@
 .key:hover {
   color: var(--chalk);
   border-color: var(--line-3);
+}
+.key:not(.on):active {
+  background: rgba(232, 229, 217, 0.14);
+  color: var(--chalk);
 }
 .key.on {
   background: var(--chalk);
@@ -479,7 +496,7 @@
 .pan {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
   margin: 7px 0 0 21px;
   height: 9px;
   flex: none;
@@ -494,6 +511,8 @@
 }
 .pan input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   height: 9px;
 }
 .pan .pv {
@@ -501,7 +520,8 @@
   font-size: 8.5px;
   line-height: 1;
   color: var(--chalk-3);
-  width: 22px;
+  width: auto;
+  min-width: 10px;
   text-align: right;
 }
 
@@ -593,11 +613,25 @@
   position: sticky;
   left: 0;
   z-index: 7;
-  width: min(920px, 100%);
-  padding: 54px 32px 40px;
+  width: min(1180px, 100%);
+  max-width: 1180px;
+  padding: 48px 32px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.empty-body {
   display: grid;
-  gap: 18px;
-  max-width: 620px;
+  grid-template-columns: minmax(0, 1fr) 392px;
+  gap: 64px;
+  align-items: start;
+  max-width: 1000px;
+}
+.empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 560px;
 }
 .empty h2 {
   font-size: 22px;
@@ -610,12 +644,19 @@
   color: var(--chalk-2);
   line-height: 1.6;
   max-width: 46ch;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .empty .paths {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
-  margin-top: 4px;
+  margin-top: 2px;
+}
+.empty .paths .btn.ghost {
+  border-color: var(--line);
+}
+.empty .paths .btn.ghost:hover {
+  border-color: var(--line-2);
 }
 .empty .hint {
   max-width: none;
@@ -623,6 +664,72 @@
   font-size: 9px;
   color: var(--chalk-3);
   letter-spacing: 0.06em;
+}
+
+/* the first-run schematic: one file splits into the six stems */
+.signal {
+  border: 1px solid var(--line);
+  background: rgba(232, 229, 217, 0.018);
+  padding: 14px 16px 10px;
+}
+.signal svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.signal .sk {
+  font-family: 'Archivo Narrow', sans-serif;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  fill: var(--chalk-3);
+}
+.signal .sn {
+  font-family: 'Archivo', sans-serif;
+  font-size: 10.5px;
+  fill: var(--chalk-2);
+}
+.signal .sline {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1;
+}
+.signal .sbranch {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1;
+}
+.signal .sjack {
+  fill: var(--board);
+  stroke-width: 1.5;
+}
+.signal .sjack.lit {
+  fill: currentColor;
+}
+.signal-note {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  color: var(--chalk-3);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 980px) {
+  .empty-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    max-width: 620px;
+  }
+  .signal {
+    display: none;
+  }
 }
 .dropzone {
   position: absolute;
@@ -675,6 +782,7 @@
   gap: 8px;
   padding: 0 16px;
   overflow: hidden;
+  min-width: 0;
 }
 
 .tkey {
@@ -690,6 +798,10 @@
 .tkey:hover {
   border-color: var(--line-3);
   background: rgba(232, 229, 217, 0.06);
+}
+.tkey:active {
+  background: rgba(232, 229, 217, 0.16);
+  border-color: var(--line-3);
 }
 .tkey.play {
   background: var(--chalk);
@@ -747,15 +859,17 @@
 .tright {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 0 18px;
+  gap: 14px;
+  padding: 0 16px;
   border-left: 1px solid var(--line);
+  min-width: 0;
 }
 .tgroup {
   display: flex;
   flex-direction: column;
   gap: 6px;
   align-items: flex-start;
+  min-width: 0;
 }
 .tgroup .thead {
   display: flex;
@@ -773,6 +887,8 @@
   flex-direction: column;
   gap: 3px;
   text-align: right;
+  min-width: 0;
+  max-width: 176px;
 }
 .device .l1 {
   font-family: 'Azeret Mono', monospace;
@@ -786,15 +902,22 @@
   color: var(--chalk-3);
   letter-spacing: 0.05em;
 }
+.device .l1,
+.device .l2 {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .zoom {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 .zoom button {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border: 1px solid var(--line);
   color: var(--chalk-3);
   font-size: 11px;
@@ -804,6 +927,10 @@
 .zoom button:hover {
   color: var(--chalk);
   border-color: var(--line-2);
+}
+.zoom button:active {
+  background: rgba(232, 229, 217, 0.12);
+  color: var(--chalk);
 }
 
 .meter2 {
@@ -1083,7 +1210,7 @@
   letter-spacing: 0.02em;
 }
 .bpmfield {
-  width: 42px;
+  width: 52px;
   background: none;
   border: 0;
   border-bottom: 1px solid transparent;
@@ -1100,6 +1227,27 @@
 .bpmfield:focus {
   outline: none;
   border-bottom-color: var(--chalk-2);
+}
+.syncbtn {
+  align-self: center;
+  font-family: 'Archivo Narrow', sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--chalk-3);
+  border: 1px solid var(--line-2);
+  padding: 3px 5px;
+  transition: color 120ms var(--ease), border-color 120ms var(--ease), background 120ms var(--ease);
+}
+.syncbtn:hover {
+  color: var(--chalk);
+  border-color: var(--line-3);
+  background: rgba(232, 229, 217, 0.06);
+}
+.syncbtn:disabled {
+  opacity: 0.5;
+  cursor: wait;
 }
 
 .tkey:disabled {
@@ -1141,8 +1289,9 @@
 .addrow {
   display: flex;
   flex: none;
-  height: 40px;
+  min-height: 40px;
   align-items: center;
+  flex-wrap: wrap;
   border-bottom: 1px solid var(--line);
 }
 .addrow .pcell-add {
@@ -1150,7 +1299,8 @@
   left: 0;
   width: var(--patch);
   flex: none;
-  height: 100%;
+  align-self: stretch;
+  min-height: 40px;
   border-right: 1px solid var(--line);
   background: var(--board);
   display: flex;
@@ -1174,10 +1324,11 @@
   color: var(--chalk);
 }
 .addrow .dash {
-  flex: 1;
+  flex: 0 0 18px;
   height: 1px;
   border-top: 1px dashed var(--line);
-  margin: 0 18px;
+  margin: 0 9px;
+  min-width: 18px;
 }
 
 /* the loop region reads across the whole session, not only on the ruler */
@@ -1207,10 +1358,11 @@
   font-size: 8.5px;
   letter-spacing: 0.05em;
   text-align: right;
-  max-width: 190px;
+  max-width: 176px;
   padding: 1px 0;
   cursor: pointer;
   appearance: none;
+  text-overflow: ellipsis;
 }
 .devicesel:hover {
   color: var(--chalk-2);
@@ -1263,6 +1415,8 @@
   top: calc(var(--header) + 8px);
   right: 16px;
   width: 300px;
+  max-height: calc(100vh - var(--header) - var(--transport) - 16px);
+  overflow-y: auto;
   border: 1px solid var(--line-2);
   background: var(--board-2);
   z-index: 45;
@@ -1277,6 +1431,31 @@
   font-weight: 600;
   color: var(--chalk-3);
   margin-bottom: 10px;
+}
+.helpbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.helpbar h4 {
+  margin-bottom: 0;
+}
+.helpclose {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  color: var(--chalk-3);
+  font-size: 14px;
+  line-height: 1;
+}
+.helpclose:hover {
+  color: var(--chalk);
+  border-color: var(--line);
 }
 .help dl {
   display: grid;
@@ -1393,9 +1572,20 @@
 
 .edithint {
   display: flex;
-  gap: 14px;
-  padding-right: 18px;
-  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 6px 18px 6px 0;
+  flex: 1 1 440px;
+  min-width: 0;
+}
+.egroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
 }
 .edithint button {
   font-family: 'Archivo Narrow', sans-serif;
@@ -1405,6 +1595,7 @@
   font-weight: 600;
   color: var(--chalk-3);
   white-space: nowrap;
+  padding: 3px 0;
 }
 .edithint button:hover {
   color: var(--chalk);
@@ -1528,6 +1719,42 @@
 @media (max-width: 1240px) {
   .legend {
     display: none;
+  }
+}
+
+/* keep the whole transport inside the window at the 1024 minimum */
+@media (max-width: 1180px) {
+  .tcenter {
+    gap: 3px;
+    padding: 0 8px;
+  }
+  .tkey {
+    width: 40px;
+    height: 40px;
+  }
+  .tright {
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .tgroup .thead {
+    gap: 4px;
+  }
+  .device {
+    max-width: 148px;
+  }
+  .devicesel {
+    max-width: 148px;
+  }
+  .tbpm {
+    margin-left: 4px;
+    padding-left: 8px;
+    gap: 4px;
+  }
+  .tbpm span {
+    letter-spacing: 0.12em;
+  }
+  .syncbtn {
+    padding: 3px 4px;
   }
 }
 
@@ -1961,7 +2188,11 @@
 .punchband b {
   position: absolute;
   bottom: 8px;
-  left: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 6px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: 'Azeret Mono', monospace;
   font-size: 7.5px;
   font-weight: 400;
@@ -1986,9 +2217,6 @@
 }
 .punchhandle.r {
   right: -3px;
-}
-.edithint {
-  flex-wrap: wrap;
 }
 
 .helpfooter {
@@ -2621,4 +2849,28 @@
 }
 .health.bad {
   color: var(--danger);
+}
+
+/* ------------------------------------------------------------ preferences */
+
+/* motion here is feedback, never information: with reduced motion the board
+   simply stays still, and the cable is already drawn at its armed state. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .cable .wire path {
+    stroke-dashoffset: 0;
+  }
+  .cable.armed .wire path,
+  .cable.live .wire path {
+    animation: none !important;
+    opacity: 0.9;
+    stroke-dashoffset: 0;
+  }
 }

@@ -28,21 +28,37 @@ export function tempoSegments(project: TempoSource): TempoSegment[] {
   let cursor = 0
   let bpm = project.bpm
   let beatsPerBar = project.beatsPerBar
+  let pointId: string | null = null
 
   for (const p of points) {
     if (p.time > cursor) {
-      segments.push({ from: cursor, to: p.time, bpm, beatsPerBar, pointId: null })
+      segments.push({ from: cursor, to: p.time, bpm, beatsPerBar, pointId })
       cursor = p.time
     }
     bpm = p.bpm
     beatsPerBar = p.beatsPerBar
+    pointId = p.id
     // two markers on the same instant: the later one wins
     if (segments.length && segments[segments.length - 1].from === p.time && segments[segments.length - 1].pointId === p.id) {
       segments[segments.length - 1] = { from: p.time, to: Infinity, bpm, beatsPerBar, pointId: p.id }
     }
   }
-  segments.push({ from: cursor, to: Infinity, bpm, beatsPerBar, pointId: null })
+  segments.push({ from: cursor, to: Infinity, bpm, beatsPerBar, pointId })
   return segments
+}
+
+/**
+ * The marker that governs `t` — the one a BPM edit should rewrite. Null means
+ * the session tempo is in force there (no marker yet, or before the first one).
+ */
+export function tempoPointAt(project: TempoSource, t: number): TempoPoint | null {
+  const points = [...(project.tempoMap ?? [])].filter((p) => p.bpm > 0).sort((a, b) => a.time - b.time)
+  let found: TempoPoint | null = null
+  for (const p of points) {
+    if (p.time <= t + 1e-9) found = p
+    else break
+  }
+  return found
 }
 
 export function segmentAt(segments: TempoSegment[], t: number): TempoSegment {

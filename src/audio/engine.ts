@@ -118,6 +118,10 @@ registerProcessor('linha-capture', LinhaCapture)
 const FADE = 0.012
 /** overlap between two takes at a comp join */
 const XFADE = 0.010
+/** how far ahead metronome clicks are scheduled, so a busy main thread cannot drop beats */
+const METRO_LOOKAHEAD = 0.25
+/** beats are generated in chunks, so a long session never runs out of grid */
+const METRO_CHUNK = 900
 
 export class Engine {
   ctx: AudioContext
@@ -130,7 +134,7 @@ export class Engine {
   private midiSources: OscillatorNode[] = []
   /** every note the engine has scheduled, so tests can check the timing */
   private midiLog: Array<{ id: string; pitch: number; time: number; dur: number; velocity: number; gain: number }> = []
-  private clicks: AudioBufferSourceNode[] = []
+  private clicks: Array<{ src: AudioBufferSourceNode; when: number }> = []
   private state: EngineState = {
     tracks: [],
     loop: { enabled: false, start: 0, end: 8 },
@@ -421,6 +425,19 @@ export class Engine {
       prev.loop.enabled !== state.loop.enabled ||
       prev.loop.start !== state.loop.start ||
       prev.loop.end !== state.loop.end
+    const tempoChanged =
+      prev.bpm !== state.bpm ||
+      prev.beatsPerBar !== state.beatsPerBar ||
+      prev.tempoMap.length !== state.tempoMap.length ||
+      prev.tempoMap.some((p, i) => {
+        const q = state.tempoMap[i]
+        return !q || p.id !== q.id || p.time !== q.time || p.bpm !== q.bpm || p.beatsPerBar !== q.beatsPerBar
+      })
+
+    // a new tempo has to reach the click grid immediately, not on the next play
+    if (this.playing && this.metronome && tempoChanged) {
+      this.startMetronome(this.getPosition(), this.ctx.currentTime)
+    }
 
     if (this.playing && (clipCountChanged || loopChanged || midiChanged)) {
       const pos = this.getPosition()
@@ -650,7 +667,7 @@ export class Engine {
     this.scheduleWindow(pos, at)
     this.scheduleAutomation(pos, at)
     this.startLoopTimer(pos, at)
-    this.startMetronome(pos, at)
+    if (this.metronome) this.startMetronome(pos, at)
     this.armEndStop()
   }
 
@@ -677,7 +694,7 @@ export class Engine {
       }
       for (const c of dyingClicks) {
         try {
-          c.stop()
+          c.src.stop()
         } catch {
           /* already stopped */
         }
@@ -734,7 +751,7 @@ export class Engine {
     this.midiSources = []
     for (const c of this.clicks) {
       try {
-        c.stop()
+        c.src.stop()
       } catch {
         /* already stopped */
       }
@@ -928,6 +945,8 @@ export class Engine {
       if (!this.playing) return
       if (this.ctx.currentTime > endCtx - 0.08) {
         this.scheduleWindow(loop.start, endCtx)
+        // the music jumps back to loop.start: the click grid must jump with it
+        if (this.metronome) this.startMetronome(loop.start, endCtx, endCtx)
         endCtx += len
       }
       this.loopTimer = window.setTimeout(tick, 40)
@@ -979,36 +998,80 @@ export class Engine {
     this.accentBuffer = make(1760, 0.6)
   }
 
-  private startMetronome(fromPos: number, atTime: number) {
+  private startMetronome(fromPos: number, atTime: number, keepBefore = -Infinity) {
     if (this.metroTimer != null) window.clearInterval(this.metroTimer)
+    this.metroTimer = null
+    // at a loop wrap, keep the tail of the pass that is ending and replace
+    // only the clicks scheduled at or after the wrap
+    for (const c of this.clicks) {
+      if (c.when < keepBefore - 1e-6) continue
+      try {
+        c.src.stop()
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.clicks = this.clicks.filter((c) => c.when < keepBefore - 1e-6)
+    if (!this.metronome) {
+      this.metroTicks = []
+      this.metroIndex = 0
+      return
+    }
+
     const origin = atTime - fromPos
-    this.metroTicks = beatTicks(this.state, fromPos, fromPos + 900).map((t) => ({ time: t.time, bar: t.bar }))
+    this.metroTicks = beatTicks(this.state, fromPos, fromPos + METRO_CHUNK).map((t) => ({ time: t.time, bar: t.bar }))
     this.metroIndex = 0
 
+    const extend = (): boolean => {
+      const last = this.metroTicks[this.metroTicks.length - 1]
+      if (!last) return false
+      const next = beatTicks(this.state, last.time + 1e-4, last.time + METRO_CHUNK)
+      if (!next.length) return false
+      this.metroTicks = next.map((t) => ({ time: t.time, bar: t.bar }))
+      this.metroIndex = 0
+      return true
+    }
+
     const tick = () => {
-      if (!this.playing) return
-      const horizon = this.ctx.currentTime + 0.15
+      if (!this.playing || !this.metronome) return
+      const horizon = this.ctx.currentTime + METRO_LOOKAHEAD
       for (;;) {
+        if (this.metroIndex >= this.metroTicks.length && !extend()) break
         const beat = this.metroTicks[this.metroIndex]
         if (!beat) break
         const when = origin + beat.time
         if (when > horizon) break
         this.metroIndex += 1
-        if (when < this.ctx.currentTime - 0.02) continue
+        if (when < this.ctx.currentTime - 0.05) continue
         const src = this.ctx.createBufferSource()
         src.buffer = beat.bar ? this.accentBuffer : this.clickBuffer
         const g = this.ctx.createGain()
         g.gain.value = 0.55
         src.connect(g).connect(this.master)
         src.start(when)
-        this.clicks.push(src)
+        this.clicks.push({ src, when })
         src.onended = () => {
-          this.clicks = this.clicks.filter((c) => c !== src)
+          this.clicks = this.clicks.filter((c) => c.src !== src)
         }
       }
     }
     this.metroTimer = window.setInterval(tick, 25)
     tick()
+  }
+
+  private stopMetronome() {
+    if (this.metroTimer != null) window.clearInterval(this.metroTimer)
+    this.metroTimer = null
+    for (const c of this.clicks) {
+      try {
+        c.src.stop()
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.clicks = []
+    this.metroTicks = []
+    this.metroIndex = 0
   }
 
   /** Beat positions a metronome would play, for tests and for the ruler. */
@@ -1021,6 +1084,10 @@ export class Engine {
 
   setMetronome(on: boolean) {
     this.metronome = on
+    if (!on) {
+      this.stopMetronome()
+      return
+    }
     if (this.playing) this.startMetronome(this.getPosition(), this.ctx.currentTime)
   }
 

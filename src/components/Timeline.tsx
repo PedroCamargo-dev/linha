@@ -299,7 +299,7 @@ export function Timeline(props: Props) {
               </button>
             ))}
 
-            {project.punch.out > project.punch.in && (
+            {project.tracks.length > 0 && project.punch.out > project.punch.in && (
               <div
                 className={`punchband${project.punch.enabled ? ' on' : ''}`}
                 style={{
@@ -542,55 +542,61 @@ export function Timeline(props: Props) {
                   <option value="off">livre</option>
                 </select>
               </label>
-              <button onClick={() => onMarkerAdd(0)} title="Marcador no playhead (M)">
-                marcador <b>M</b>
-              </button>
-              <button onClick={onComp} title="Promover o take selecionado na janela (C)">
-                comp <b>C</b>
-              </button>
-              <button
-                onClick={() => onTempo({ bpm: project.bpm }, 'add')}
-                title="Mudança de andamento no playhead (Y)"
-              >
-                andamento <b>Y</b>
-              </button>
-              <button onClick={onAddMidi} title="Novo clipe MIDI no canal selecionado (N)">
-                midi <b>N</b>
-              </button>
-              <button onClick={() => onPitch(-1)} title="Abaixar 1 semitom (clipe selecionado)">
-                tom −1
-              </button>
-              <button onClick={() => onPitch(1)} title="Subir 1 semitom (clipe selecionado)">
-                tom +1
-              </button>
-              <button onClick={() => onStretch(1 / 1.5)} title="Encurtar o clipe em 1,5× mantendo o tom">
-                esticar ÷1,5
-              </button>
-              <button onClick={() => onStretch(1.5)} title="Alongar o clipe em 1,5× mantendo o tom">
-                esticar ×1,5
-              </button>
-              <button onClick={onTransformReset} title="Voltar o clipe ao áudio original">
-                original
-              </button>
-              <button
-                onClick={onPunchToggle}
-                title="Ligar/desligar o punch (P) · [ marca in, ] marca out"
-                style={{ color: project.punch.enabled ? 'var(--c1)' : undefined }}
-              >
-                punch <b>P</b>
-              </button>
-              <button onClick={onUndo} disabled={!canUndo} title="Desfazer (Ctrl+Z)">
-                desfazer <b>⌃Z</b>
-              </button>
-              <button onClick={onRedo} disabled={!canRedo} title="Refazer (Ctrl+Shift+Z)">
-                refazer <b>⌃⇧Z</b>
-              </button>
-              <button onClick={onSplit} title="Dividir o clipe selecionado no playhead (S)">
-                dividir <b>S</b>
-              </button>
-              <button onClick={onDuplicate} title="Duplicar o canal selecionado (D)">
-                duplicar <b>D</b>
-              </button>
+              <div className="egroup">
+                <button onClick={() => onMarkerAdd(0)} title="Marcador no playhead (M)">
+                  marcador <b>M</b>
+                </button>
+                <button onClick={onComp} title="Promover o take selecionado na janela (C)">
+                  comp <b>C</b>
+                </button>
+                <button
+                  onClick={() => onTempo({ bpm: project.bpm }, 'add')}
+                  title="Mudança de andamento no playhead (Y)"
+                >
+                  andamento <b>Y</b>
+                </button>
+                <button onClick={onAddMidi} title="Novo clipe MIDI no canal selecionado (N)">
+                  midi <b>N</b>
+                </button>
+                <button
+                  onClick={onPunchToggle}
+                  title="Ligar/desligar o punch (P) · [ marca in, ] marca out"
+                  style={{ color: project.punch.enabled ? 'var(--c1)' : undefined }}
+                >
+                  punch <b>P</b>
+                </button>
+              </div>
+              <div className="egroup">
+                <button onClick={() => onPitch(-1)} title="Abaixar 1 semitom (clipe selecionado)">
+                  tom −1
+                </button>
+                <button onClick={() => onPitch(1)} title="Subir 1 semitom (clipe selecionado)">
+                  tom +1
+                </button>
+                <button onClick={() => onStretch(1 / 1.5)} title="Encurtar o clipe em 1,5× mantendo o tom">
+                  esticar ÷1,5
+                </button>
+                <button onClick={() => onStretch(1.5)} title="Alongar o clipe em 1,5× mantendo o tom">
+                  esticar ×1,5
+                </button>
+                <button onClick={onTransformReset} title="Voltar o clipe ao áudio original">
+                  original
+                </button>
+              </div>
+              <div className="egroup">
+                <button onClick={onUndo} disabled={!canUndo} title="Desfazer (Ctrl+Z)">
+                  desfazer <b>⌃Z</b>
+                </button>
+                <button onClick={onRedo} disabled={!canRedo} title="Refazer (Ctrl+Shift+Z)">
+                  refazer <b>⌃⇧Z</b>
+                </button>
+                <button onClick={onSplit} title="Dividir o clipe selecionado no playhead (S)">
+                  dividir <b>S</b>
+                </button>
+                <button onClick={onDuplicate} title="Duplicar o canal selecionado (D)">
+                  duplicar <b>D</b>
+                </button>
+              </div>
             </div>
           </div>
         )}

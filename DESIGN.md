@@ -123,7 +123,8 @@ armed.
 - Chalk-white type (#e8e5d9); a five-stick instrument palette; no second accent.
 - 1px strokes, 0–2px radii, no drop shadows on working surfaces.
 - Measurement as ornament: tabular numerals, dB values, bar beats, take numbers.
-- One authored motion: the cable drawing jack to jack.
+- One authored motion: the chalk cable drawing jack to jack, with a shallow sag so it reads as
+  a wire lying on the board and never as a second fader.
 
 ## Colors
 
@@ -277,6 +278,12 @@ column carries a 9.5px caps label; nothing floats unlabelled.
 A 300px panel under the header, opened by "Atalhos". Keys are set as bordered mono caps,
 the action in body text. It is the only place the shortcut vocabulary is taught, and it is
 available at any time, not just on first run.
+
+### First-run Schematic
+The empty session pairs the statement with one file jack, a chalk trunk and six branches in
+the six stick colours, each branch numbered 01–06 in Azeret Mono like the patch column. It
+sits on a hairline frame, is a diagram and not a card, and never carries a caption: the copy
+beside it is the only explanation.
 
 ### Separator Sheet
 A 396px panel that slides in from the right over the timeline, board-raised, with a

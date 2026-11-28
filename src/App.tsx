@@ -26,7 +26,8 @@ import {
   type RecipeId,
 } from './lib/models'
 import { clamp, fmtDb, fmtShort, fmtTime } from './lib/format'
-import { barsBeatsAt, snapStepAt } from './lib/tempo'
+import { barsBeatsAt, bpmAt, snapStepAt, tempoPointAt } from './lib/tempo'
+import { detectTempoFromBuffer, tempoIsTrustworthy, type BeatGuess } from './lib/beatDetect'
 import { DEFAULT_INSTRUMENT, quantizeNotes } from './lib/midi'
 import type {
   AutomationPoint,
@@ -85,6 +86,10 @@ export default function App() {
   const [extraSelected, setExtraSelected] = useState<string[]>([])
   const [pps, setPps] = useState(34)
   const [metro, setMetro] = useState(false)
+  const [detecting, setDetecting] = useState(false)
+  const [bpmHere, setBpmHere] = useState(project.bpm)
+  const bpmHereRef = useRef(project.bpm)
+  const autoTempoTried = useRef(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const [toast, setToast] = useState<{ msg: string; bad?: boolean } | null>(null)
   const [dragOver, setDragOver] = useState(false)
@@ -308,6 +313,11 @@ export default function App() {
       if (headRef.current) headRef.current.style.transform = `translateX(${x}px)`
       if (posRef.current) posRef.current.textContent = fmtTime(pos)
       if (barRef.current) barRef.current.textContent = barsBeatsAt(projectRef.current, pos)
+      const bpmNow = Math.round(bpmAt(projectRef.current, pos) * 10) / 10
+      if (bpmNow !== bpmHereRef.current) {
+        bpmHereRef.current = bpmNow
+        setBpmHere(bpmNow)
+      }
 
       const el = scrollerRef.current
       if (el && engine.playing) {
@@ -330,6 +340,11 @@ export default function App() {
   }, [engine])
 
   /* ------------------------------------------------------------- transport */
+
+  // the engine owns the clicks; the button only owns the state
+  useEffect(() => {
+    engine.setMetronome(metro)
+  }, [engine, metro])
 
   const togglePlay = useCallback(async () => {
     await engine.resume()
@@ -388,6 +403,7 @@ export default function App() {
       }
       if (created.length) {
         commit((p) => ({ ...p, tracks: [...p.tracks, ...created] }))
+        autoTempoTried.current = false
         const withPath = items.find((i) => i.path)
         if (withPath) setSource((prev) => prev ?? { name: withPath.name, path: withPath.path })
       }
@@ -465,6 +481,7 @@ export default function App() {
       tracks,
       loop: { enabled: false, start: 0, end: 2 * (60 / 128) * 4 },
     }))
+    autoTempoTried.current = false
     say('Sessão de exemplo gerada aqui no computador. Áudio sintético, nada baixado.')
   }, [engine, say])
 
@@ -1390,6 +1407,7 @@ export default function App() {
       }
       past.current = []
       future.current = []
+      autoTempoTried.current = false
       projectRef.current = loaded
       savedProject.current = loaded
       setProject(loaded)
@@ -1697,18 +1715,20 @@ export default function App() {
   /* ------------------------------------------------------------ tempo map */
 
   /**
-   * The BPM field follows the playhead: on a tempo marker it rewrites that
-   * marker, elsewhere it changes the session tempo.
+   * The BPM field follows the playhead: it rewrites the marker in force there,
+   * or the session tempo when no marker has started yet. Editing the session
+   * while the field showed a marker's tempo was the bug that made the tempo
+   * feel impossible to change.
    */
   const setBpmEverywhere = useCallback(
     (bpm: number) => {
       const at = engine.getPosition()
       commit((p) => {
-        const hit = p.tempoMap.find((t) => Math.abs(t.time - at) < 0.35)
-        if (!hit) return { ...p, bpm }
+        const point = tempoPointAt(p, at)
+        if (!point) return { ...p, bpm }
         return {
           ...p,
-          tempoMap: p.tempoMap.map((t) => (t.id === hit.id ? { ...t, bpm } : t)),
+          tempoMap: p.tempoMap.map((t) => (t.id === point.id ? { ...t, bpm } : t)),
         }
       })
       say(`Andamento ${bpm} BPM`)
@@ -1765,6 +1785,104 @@ export default function App() {
     },
     [commit, engine, say],
   )
+
+  /**
+   * Listen to the song itself: onset autocorrelation on the drum stem (or the
+   * clearest track) gives the beat length, and a comb over the onset envelope
+   * gives where the first beat lands. Both go into the project in one undo step.
+   */
+  const detectTempo = useCallback(async () => {
+    if (detecting) return
+    const candidates: Array<{ name: string; buffer: AudioBuffer; drum: boolean }> = []
+    const seen = new Set<string>()
+    for (const track of projectRef.current.tracks) {
+      const clip = track.clips.find((c) => c.kind !== 'midi' && c.bufferId)
+      if (!clip || seen.has(clip.bufferId)) continue
+      const buffer = engine.getBuffer(clip.bufferId)
+      if (!buffer) continue
+      seen.add(clip.bufferId)
+      candidates.push({
+        name: track.name,
+        buffer,
+        drum: /bumbo|kick|caixa|snare|bateria|drum|perc|hat/i.test(track.name),
+      })
+    }
+    if (!candidates.length) {
+      say('Importe um áudio antes de sincronizar.', true)
+      return
+    }
+    // drums have the cleanest transients; try them before melodic stems
+    candidates.sort((a, b) => Number(b.drum) - Number(a.drum))
+
+    setDetecting(true)
+    try {
+      let best: (BeatGuess & { name: string }) | null = null
+      for (const candidate of candidates) {
+        // let the button repaint between stems
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
+        const guess = detectTempoFromBuffer(candidate.buffer)
+        if (!best || guess.confidence > best.confidence) best = { ...guess, name: candidate.name }
+        // a trustworthy reading is enough; otherwise listen to the next stem
+        if (tempoIsTrustworthy(guess)) break
+      }
+      if (!best || !tempoIsTrustworthy(best)) {
+        const seen =
+          best && best.confidence > 0
+            ? ` (${Math.round(best.confidence * 100)}% de confiança em ${best.name})`
+            : ''
+        say(
+          `Andamento não aplicado${seen}: preciso de pelo menos 80% de confiança. Ajuste o BPM na mão.`,
+          true,
+        )
+        return
+      }
+
+      const bpm = Math.round(best.bpm * 10) / 10
+      const first = best.firstBeat < 0.05 ? 0 : Math.round(best.firstBeat * 1000) / 1000
+      commit((p) => {
+        // a marker already sitting at zero follows the new tempo
+        let tempoMap = p.tempoMap.map((t) => (Math.abs(t.time) < 0.06 ? { ...t, bpm } : t))
+        if (first > 0) {
+          const existing = tempoMap.find((t) => Math.abs(t.time - first) < 0.06)
+          const point: TempoPoint = {
+            id: existing?.id ?? uid('tp'),
+            time: first,
+            bpm,
+            beatsPerBar: p.beatsPerBar,
+          }
+          tempoMap = [...tempoMap.filter((t) => t.id !== point.id), point].sort((a, b) => a.time - b.time)
+        }
+        return { ...p, bpm, tempoMap }
+      })
+      say(
+        `Andamento detectado: ${bpm} BPM · ${Math.round(best.confidence * 100)}% de confiança (${best.name})`,
+      )
+    } catch (err) {
+      say(`Falha ao detectar andamento: ${(err as Error).message}`, true)
+    } finally {
+      setDetecting(false)
+    }
+  }, [commit, detecting, engine, say])
+
+  /**
+   * The first time the metronome is switched on in an untouched session, listen
+   * to the song before clicking. A tempo the user already set is never touched.
+   */
+  const toggleMetro = useCallback(() => {
+    const next = !metro
+    if (next && !autoTempoTried.current) {
+      autoTempoTried.current = true
+      const p = projectRef.current
+      const hasAudio = p.tracks.some((t) => t.clips.some((c) => c.kind !== 'midi' && c.bufferId))
+      // a session still on the default tempo (even with the automatic marker at
+      // zero) has nothing worth preserving: the song decides
+      const untouched =
+        Math.abs(p.bpm - 128) < 0.01 &&
+        p.tempoMap.every((t) => Math.abs(t.time) < 0.06 && Math.abs(t.bpm - 128) < 0.01)
+      if (hasAudio && untouched) void detectTempo()
+    }
+    setMetro(next)
+  }, [detectTempo, metro])
 
   /* ----------------------------------------------------------------- midi */
 
@@ -2816,10 +2934,7 @@ export default function App() {
           commit((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))
           break
         case 'metronome':
-          setMetro((m) => {
-            engine.setMetronome(!m)
-            return !m
-          })
+          toggleMetro()
           break
         case 'newTrack':
           addTrack()
@@ -2902,6 +3017,7 @@ export default function App() {
       setPunchOut,
       splitAtPlayhead,
       stopAll,
+      toggleMetro,
       togglePlay,
       toggleRecord,
       undo,
@@ -3004,6 +3120,7 @@ export default function App() {
           >
             Atalhos
           </button>
+          <span className="asep" aria-hidden="true" />
           <button className="btn ghost" onClick={() => void openSession()} title="Abrir sessão .linha (Ctrl+O)">
             Abrir
           </button>
@@ -3015,7 +3132,7 @@ export default function App() {
           >
             {saving ? 'salvando…' : 'Salvar'}
           </button>
-          <button className="btn" onClick={openFiles} title="Importar áudio para a sessão">
+          <button className="btn ghost" onClick={openFiles} title="Importar áudio para a sessão">
             Importar
           </button>
           <div className="exportwrap">
@@ -3232,34 +3349,83 @@ export default function App() {
                     </div>
                   </div>
                 )}
-                <h2>Uma música entra. Seis linhas saem. Você toca por cima.</h2>
-                <p>
-                  Abra um arquivo e o Demucs separa em vocal, bateria, baixo, outros, piano e
-                  guitarra. Ou traga os stems que você já tem — o transporte, o loop e a gravação são
-                  os mesmos.
-                </p>
-                <div className="paths">
-                  <button className="btn primary" onClick={openFiles}>
-                    Abrir áudio
-                  </button>
-                  <button className="btn" onClick={() => setSheetOpen(true)}>
-                    Separar com Demucs
-                  </button>
-                  <button className="btn ghost" onClick={loadDemo}>
-                    Sessão de exemplo
-                  </button>
-                </div>
-                <div className="hints">
-                  <span>arraste um arquivo</span>
-                  <span>
-                    <b>espaço</b> toca
-                  </span>
-                  <span>
-                    <b>R</b> grava
-                  </span>
-                  <span>
-                    <b>T</b> cria canal
-                  </span>
+                <div className="empty-body">
+                  <div className="empty-copy">
+                    <h2>Uma música entra. Seis linhas saem. Você toca por cima.</h2>
+                    <p>
+                      Abra um arquivo e o Demucs separa em vocal, bateria, baixo, outros, piano e
+                      guitarra. Ou traga os stems que você já tem — o transporte, o loop e a gravação são
+                      os mesmos.
+                    </p>
+                    <div className="paths">
+                      <button className="btn primary" onClick={openFiles}>
+                        Abrir áudio
+                      </button>
+                      <button className="btn" onClick={() => setSheetOpen(true)}>
+                        Separar com Demucs
+                      </button>
+                      <button className="btn ghost" onClick={loadDemo}>
+                        Sessão de exemplo
+                      </button>
+                    </div>
+                    <div className="hints">
+                      <span>arraste um arquivo</span>
+                      <span>
+                        <b>espaço</b> toca
+                      </span>
+                      <span>
+                        <b>R</b> grava
+                      </span>
+                      <span>
+                        <b>T</b> cria canal
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* the first-run schematic: one file, one split, six channels */}
+                  <figure className="signal" aria-hidden="true">
+                    <svg viewBox="0 0 360 198" role="presentation">
+                      <text className="sk" x="0" y="9">
+                        1 arquivo
+                      </text>
+                      <text className="sk" x="360" y="9" textAnchor="end">
+                        6 canais
+                      </text>
+
+                      <circle className="sjack src" cx="7" cy="34" r="4.5" />
+                      <text className="sn" x="22" y="30">
+                        mixagem
+                      </text>
+                      <path className="sline" d="M11.5 34 H 118" />
+                      <path className="sline" d="M118 34 V 182" />
+
+                      {[
+                        ['Vocal', 'var(--c1)', 62],
+                        ['Bateria', 'var(--c2)', 86],
+                        ['Baixo', 'var(--c3)', 110],
+                        ['Outros', 'var(--c4)', 134],
+                        ['Piano', 'var(--c5)', 158],
+                        ['Guitarra', 'var(--c6)', 182],
+                      ].map(([name, color, y], i) => (
+                        <g key={name as string}>
+                          <path className="sbranch" d={`M118 ${y} H 146`} style={{ stroke: color as string }} />
+                          <circle
+                            className="sjack"
+                            cx="151"
+                            cy={y as number}
+                            r="4"
+                            style={{ stroke: color as string }}
+                          />
+                          <text className="sn" x="162" y={(y as number) + 3.5}>
+                            {name}
+                          </text>
+                          <text className="sk num" x="360" y={(y as number) + 3.5} textAnchor="end">
+                            {String(i + 1).padStart(2, '0')}
+                          </text>
+                        </g>
+                      ))}
+                    </svg>
+                  </figure>
                 </div>
               </div>
             ) : null
@@ -3297,10 +3463,12 @@ export default function App() {
         playing={playing}
         recording={recordingTrack !== null}
         canRecord={project.tracks.some((t) => t.armed)}
-        bpm={project.bpm}
+        bpm={bpmHere}
         beatsPerBar={project.beatsPerBar}
         loopOn={project.loop.enabled}
         metroOn={metro}
+        detecting={detecting}
+        onDetectTempo={() => void detectTempo()}
         zoom={pps}
         device={device}
         devices={devices}
@@ -3322,12 +3490,7 @@ export default function App() {
         onBpm={(v) => setBpmEverywhere(v)}
         onSig={(v) => setSigEverywhere(v)}
         onLoop={() => commit((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))}
-        onMetro={() =>
-          setMetro((m) => {
-            engine.setMetronome(!m)
-            return !m
-          })
-        }
+        onMetro={toggleMetro}
         onZoom={(v) => setPps(v)}
         speed={speed}
         stretching={stretching}
@@ -3404,7 +3567,12 @@ export default function App() {
         <>
           <div className="help-backdrop" onPointerDown={() => setSendsFor(null)} />
           <div className="help sends" role="dialog" aria-label="Envios e dinâmica">
-            <h4>envios e dinâmica · {sendPanelTrack.name}</h4>
+            <div className="helpbar">
+              <h4>envios e dinâmica · {sendPanelTrack.name}</h4>
+              <button className="helpclose" onClick={() => setSendsFor(null)} aria-label="Fechar envios">
+                ×
+              </button>
+            </div>
             <p className="scriptnote">
               O sinal desta faixa é copiado para o fader da faixa escolhida. Pós-fader segue o
               volume e o mudo; pré-fader não.
@@ -3711,7 +3879,12 @@ export default function App() {
         <>
           <div className="help-backdrop" onPointerDown={() => setScriptsOpen(false)} />
           <div className="help scripts" role="dialog" aria-label="Scripts">
-            <h4>scripts</h4>
+            <div className="helpbar">
+              <h4>scripts</h4>
+              <button className="helpclose" onClick={() => setScriptsOpen(false)} aria-label="Fechar scripts">
+                ×
+              </button>
+            </div>
             <p className="scriptnote">
               Arquivos <code>.js</code> em <code>~/.config/Linha/scripts</code> com acesso a{' '}
               <code>linha.tracks()</code>, <code>setGain</code>, <code>addMarker</code>.
@@ -3746,7 +3919,12 @@ export default function App() {
         <>
           <div className="help-backdrop" onPointerDown={() => setHelpOpen(false)} />
           <div className="help" role="dialog" aria-label="Atalhos de teclado">
-            <h4>atalhos</h4>
+            <div className="helpbar">
+              <h4>atalhos</h4>
+              <button className="helpclose" onClick={() => setHelpOpen(false)} aria-label="Fechar atalhos">
+                ×
+              </button>
+            </div>
             <p className="scriptnote">
               Clique numa tecla e pressione a nova. Duas ações não podem dividir a mesma tecla.
             </p>
