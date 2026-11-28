@@ -6,7 +6,7 @@ import { scheduleAudioClip } from '../lib/clip'
 import { reaches } from '../lib/routing'
 import { envelopeValueAt } from '../lib/envelope'
 import { beatTicks } from '../lib/tempo'
-import { clipChannelOf, layoutOf, pairCount, panForPair, sendPairOf } from '../lib/channels'
+import { channelGroups, clipChannelOf, layoutOf, sendPairOf } from '../lib/channels'
 import {
   createSidechainNode,
   DEFAULT_COMPRESSOR,
@@ -308,24 +308,25 @@ export class Engine {
           pre.connect(gate)
           gate.connect(input)
           input.connect(splitter)
-          for (let pair = 0; pair < pairCount(channels); pair++) {
+          for (const group of channelGroups(channels, t.pans, t.pan)) {
+            if (group.kind === 'mono') {
+              splitter.connect(merged, group.channels[0], group.channels[0])
+              continue
+            }
             // a splitter has one output per channel; a 2-channel merger rebuilds
             // the stereo pair before the panner
+            const [left, right] = group.channels
             const pairMerge = this.ctx.createChannelMerger(2)
-            splitter.connect(pairMerge, pair * 2, 0)
-            splitter.connect(pairMerge, pair * 2 + 1, 1)
+            splitter.connect(pairMerge, left, 0)
+            splitter.connect(pairMerge, right, 1)
             const panner = this.ctx.createStereoPanner()
-            panner.pan.value = panForPair(t.pans, pair, t.pan)
+            panner.pan.value = group.pan
             pairMerge.connect(panner)
             const panSplit = this.ctx.createChannelSplitter(2)
             panner.connect(panSplit)
-            panSplit.connect(merged, 0, pair * 2)
-            panSplit.connect(merged, 1, pair * 2 + 1)
-            this.panners.set(`${t.id}:${pair}`, panner)
-          }
-          if (channels % 2 === 1) {
-            const last = channels - 1
-            splitter.connect(merged, last, last)
+            panSplit.connect(merged, 0, left)
+            panSplit.connect(merged, 1, right)
+            this.panners.set(`${t.id}:${left / 2}`, panner)
           }
           merged.connect(monitor)
           monitor.connect(analyser)
@@ -372,9 +373,10 @@ export class Engine {
       if (!(panEnv && panEnv.points.length > 1 && playingEnvelopes)) {
         n.pan.pan.setTargetAtTime(t.pan, this.ctx.currentTime, 0.012)
         if (channels > 2) {
-          for (let pair = 0; pair < pairCount(channels); pair++) {
-            const panner = this.panners.get(`${t.id}:${pair}`)
-            if (panner) panner.pan.setTargetAtTime(panForPair(t.pans, pair, t.pan), this.ctx.currentTime, 0.012)
+          for (const group of channelGroups(channels, t.pans, t.pan)) {
+            if (group.kind !== 'stereo') continue
+            const panner = this.panners.get(`${t.id}:${group.channels[0] / 2}`)
+            if (panner) panner.pan.setTargetAtTime(group.pan, this.ctx.currentTime, 0.012)
           }
         }
       }

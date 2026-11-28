@@ -3602,7 +3602,7 @@ export default function App() {
                     >
                       <option value={2}>2 · estéreo</option>
                       <option value={4}>4 · quadrafônico</option>
-                      <option value={6}>6 · 3 pares</option>
+                      <option value={6}>6 · 5.1</option>
                     </select>
                   </label>
                   {channels >= 4 && (
@@ -3661,9 +3661,9 @@ export default function App() {
                     </label>
                   )}
                   <span className="compnote">
-                    O clipe do canal 1/2 vai para a frente e 3/4 para o par traseiro (5/6 formam um
-                    terceiro par), cada par com seu pan. O compressor é estéreo, então fica fora de
-                    faixas largas. Não há tratamento discreto de center/LFE.
+                    4.0: 1/2 frente e 3/4 trás. 5.1: 1 FL, 2 FR, 3 FC, 4 LFE, 5 Ls, 6 Rs — centro e
+                    LFE são canais próprios (o LFE não conta no loudness), surrounds têm pan próprio.
+                    O compressor é estéreo, então fica fora de faixas largas.
                   </span>
                 </div>
               )

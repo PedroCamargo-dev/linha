@@ -4,7 +4,7 @@ import { envelopeValueAt } from './envelope'
 import { ccCutoff, ccGainCurve, DEFAULT_INSTRUMENT } from './midi'
 import { reaches } from './routing'
 import { scheduleNote } from './synth'
-import { clipChannelOf, layoutOf, pairCount, panForPair, sendPairOf } from './channels'
+import { channelGroups, clipChannelOf, layoutOf, sendPairOf } from './channels'
 import { slicesFor } from './takes'
 import { createSidechainNode, ensureSidechainModule, setSidechainParams } from './sidechain'
 
@@ -119,21 +119,22 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
       pre.connect(gate)
       gate.connect(input)
       input.connect(splitter)
-      for (let pair = 0; pair < pairCount(channels); pair++) {
+      for (const group of channelGroups(channels, track.pans, track.pan)) {
+        if (group.kind === 'mono') {
+          splitter.connect(merged, group.channels[0], group.channels[0])
+          continue
+        }
+        const [left, right] = group.channels
         const pairMerge = ctx.createChannelMerger(2)
-        splitter.connect(pairMerge, pair * 2, 0)
-        splitter.connect(pairMerge, pair * 2 + 1, 1)
+        splitter.connect(pairMerge, left, 0)
+        splitter.connect(pairMerge, right, 1)
         const panner = ctx.createStereoPanner()
-        panner.pan.value = panForPair(track.pans, pair, track.pan)
+        panner.pan.value = group.pan
         pairMerge.connect(panner)
         const panSplit = ctx.createChannelSplitter(2)
         panner.connect(panSplit)
-        panSplit.connect(merged, 0, pair * 2)
-        panSplit.connect(merged, 1, pair * 2 + 1)
-      }
-      if (channels % 2 === 1) {
-        const last = channels - 1
-        splitter.connect(merged, last, last)
+        panSplit.connect(merged, 0, left)
+        panSplit.connect(merged, 1, right)
       }
       if (toMaster) merged.connect(master)
       applyAutomation(input.gain, volEnv?.points ?? [], track.volume, from)

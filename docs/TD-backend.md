@@ -239,6 +239,21 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F33 — 5.1 discreto — **implementado**
+
+`channelGroups` descreve o layout por canal em vez de pares genéricos: 5.1 segue a ordem WAV
+(FL, FR, FC, LFE, Ls, Rs), com centro e LFE como canais mono que passam direto e apenas os
+dois pares (frente e surrounds) passando por panner — cada um com o seu pan. O peso de
+loudness já era `[1,1,1,0,1.41,1.41]`, então o LFE não conta.
+
+Medido num arquivo de 6 canais com um tom por canal: canal 1 = 200 Hz, 2 = 300, 3 = 400,
+4 (LFE) = 500, 5 = 600, 6 = 700 Hz, todos com RMS 0,2119 — o mapeamento é 1:1. Com o pan dos
+surrounds em −1, o canal 5 soma 600+700 Hz (RMS 0,2996) e o canal 6 fica **zero**. Removendo o
+tom do LFE, a loudness integrada não muda (−6,4968 LUFS nos dois casos), provando o peso zero.
+
+Falta: pan dedicado por canal (hoje centro/LFE não têm pan, o que é o padrão), downmix 5.1→estéreo
+com coeficientes escolhidos e um medidor por canal.
+
 ### F32 — Envios por par — **implementado**
 
 `Send.toPair` escolhe o par do destino largo que recebe o envio. No motor e no render, quando

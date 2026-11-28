@@ -28,6 +28,36 @@ export function clipChannelOf(clip: { channel?: number }, channels: ChannelCount
   return Math.min(channels - 1, index)
 }
 
+export type ChannelGroup =
+  | { kind: 'stereo'; channels: [number, number]; pan: number }
+  | { kind: 'mono'; channels: [number] }
+
+/**
+ * How a layout is panned. Stereo pairs go through a panner; discrete channels
+ * pass straight through. 5.1 follows the WAV order FL, FR, FC, LFE, BL, BR:
+ * centre and LFE are their own channels, the surrounds are the panned pair.
+ */
+export function channelGroups(
+  channels: ChannelCount,
+  pans: number[] | undefined,
+  fallbackPan: number,
+): ChannelGroup[] {
+  if (channels === 1) return [{ kind: 'mono', channels: [0] }]
+  if (channels === 2) return [{ kind: 'stereo', channels: [0, 1], pan: panForPair(pans, 0, fallbackPan) }]
+  if (channels === 4) {
+    return [
+      { kind: 'stereo', channels: [0, 1], pan: panForPair(pans, 0, fallbackPan) },
+      { kind: 'stereo', channels: [2, 3], pan: panForPair(pans, 1, 0) },
+    ]
+  }
+  return [
+    { kind: 'stereo', channels: [0, 1], pan: panForPair(pans, 0, fallbackPan) },
+    { kind: 'mono', channels: [2] },
+    { kind: 'mono', channels: [3] },
+    { kind: 'stereo', channels: [4, 5], pan: panForPair(pans, 1, 0) },
+  ]
+}
+
 /** Which stereo pair of a destination a send feeds, clamped to the layout. */
 export function sendPairOf(toPair: number | undefined, destinationChannels: ChannelCount): number {
   const pair = Math.max(0, Math.round(toPair ?? 0))
@@ -44,6 +74,6 @@ export function layoutName(channels: ChannelCount): string {
     case 4:
       return 'quadrafônico (4.0)'
     case 6:
-      return '6 canais (3 pares)'
+      return '5.1 (L/R/C/LFE/Ls/Rs)'
   }
 }

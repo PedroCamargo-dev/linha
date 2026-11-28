@@ -168,11 +168,11 @@ Rubber Band a qualidade cai para o encadeamento asetrate/atempo.
 
 ## Multicanal
 
-Cada faixa pode ser **mono/estéreo, 4.0 ou 6 canais (3 pares)**, no painel **envios e
-dinâmica → multicanal**:
+Cada faixa pode ser **mono/estéreo, 4.0 ou 5.1**, no painel **envios e dinâmica → multicanal**:
 
-- os clipes da faixa são distribuídos por canal: 1/2 vão para a frente, 3/4 para o par
-  traseiro, 5/6 para um terceiro par
+- os clipes da faixa são distribuídos por canal. Em **4.0**: 1/2 frente, 3/4 trás. Em **5.1**
+  (ordem WAV): 1 FL, 2 FR, 3 FC, 4 LFE, 5 Ls, 6 Rs — centro e LFE são canais próprios, e o
+  LFE não entra no cálculo de loudness
 - cada par tem o **seu pan** (frente usa o pan do strip, traseiro tem controle próprio)
 - o fader e o mudo/solo valem para os N canais; o compressor fica de fora em faixas largas
   (ele é estéreo)

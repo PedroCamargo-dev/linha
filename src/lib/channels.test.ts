@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { clipChannelOf, layoutName, layoutOf, pairCount, panForPair, sendPairOf } from './channels'
+import {
+  channelGroups,
+  clipChannelOf,
+  layoutName,
+  layoutOf,
+  pairCount,
+  panForPair,
+  sendPairOf,
+} from './channels'
 
 describe('channel layouts', () => {
   it('snaps to the supported layouts', () => {
@@ -37,7 +45,7 @@ describe('channel layouts', () => {
     expect(layoutName(1)).toBe('mono')
     expect(layoutName(2)).toBe('estéreo')
     expect(layoutName(4)).toContain('4.0')
-    expect(layoutName(6)).toContain('6 canais')
+    expect(layoutName(6)).toContain('5.1')
   })
 })
 
@@ -60,5 +68,41 @@ describe('send pairs', () => {
   it('allows a third pair on 6 channels', () => {
     expect(sendPairOf(2, 6)).toBe(2)
     expect(sendPairOf(3, 6)).toBe(2)
+  })
+})
+
+describe('channel groups (5.1)', () => {
+  it('treats 5.1 as L/R pair, centre, LFE and surround pair', () => {
+    expect(channelGroups(6, undefined, 0)).toEqual([
+      { kind: 'stereo', channels: [0, 1], pan: 0 },
+      { kind: 'mono', channels: [2] },
+      { kind: 'mono', channels: [3] },
+      { kind: 'stereo', channels: [4, 5], pan: 0 },
+    ])
+  })
+
+  it('gives centre and LFE their own channels, never a shared panner', () => {
+    const groups = channelGroups(6, undefined, 0)
+    const stereo = groups.filter((g) => g.kind === 'stereo')
+    expect(stereo).toHaveLength(2)
+    expect(stereo.map((g) => (g.kind === 'stereo' ? g.channels : null))).toEqual([
+      [0, 1],
+      [4, 5],
+    ])
+  })
+
+  it('pans front and surround separately', () => {
+    const groups = channelGroups(6, [0.3, -0.7], 0)
+    expect(groups[0]).toMatchObject({ kind: 'stereo', pan: 0.3 })
+    expect(groups[3]).toMatchObject({ kind: 'stereo', pan: -0.7 })
+  })
+
+  it('handles stereo and quad', () => {
+    expect(channelGroups(2, undefined, 0.2)).toEqual([{ kind: 'stereo', channels: [0, 1], pan: 0.2 }])
+    expect(channelGroups(4, undefined, 0)).toEqual([
+      { kind: 'stereo', channels: [0, 1], pan: 0 },
+      { kind: 'stereo', channels: [2, 3], pan: 0 },
+    ])
+    expect(channelGroups(1, undefined, 0)).toEqual([{ kind: 'mono', channels: [0] }])
   })
 })
