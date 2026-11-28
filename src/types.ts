@@ -1,3 +1,5 @@
+export type ExportContainer = 'wav' | 'flac' | 'mp3' | 'ogg'
+
 export type StemName = 'vocals' | 'drums' | 'bass' | 'other'
 
 export type CCController = 1 | 7 | 11
@@ -327,9 +329,15 @@ declare global {
         stretch: (opts: { data: Uint8Array; factor: number }) => Promise<
           { ok: true; bytes: Uint8Array; factor: number; cached: boolean } | { ok: false; error: string }
         >
-        encode: (opts: { data: Uint8Array; format: 'wav' | 'flac' }) => Promise<
-          { ok: true; bytes: Uint8Array; format: string } | { ok: false; error: string }
+        encode: (opts: {
+          data: Uint8Array
+          format: 'wav' | 'flac' | 'mp3' | 'ogg'
+          encoder?: string
+        }) => Promise<
+          | { ok: true; bytes: Uint8Array; format: string; encoder?: string }
+          | { ok: false; error: string }
         >
+        encoders: () => Promise<{ flac: boolean; mp3: boolean; ogg: boolean; names: string[] }>
         transform: (opts: { data: Uint8Array; semitones: number; stretch: number }) => Promise<
           | { ok: true; bytes: Uint8Array; semitones: number; stretch: number; cached: boolean; engine: string }
           | { ok: false; error: string }
@@ -341,7 +349,7 @@ declare global {
           files: Array<{ name: string; bytes: Uint8Array }>
           name: string
           dir?: string
-          ext?: 'wav' | 'flac'
+          ext?: ExportContainer
         }) => Promise<{ path: string; files: number } | null>
       }
       sep: {

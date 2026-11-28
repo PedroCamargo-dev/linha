@@ -163,11 +163,15 @@ function run(cmd, args) {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { windowsHide: true })
     let stderr = ''
+    let stdout = ''
     child.stderr.on('data', (b) => {
       stderr = (stderr + b.toString()).slice(-8000)
     })
-    child.on('error', (err) => resolve({ code: -1, stderr: String(err.message) }))
-    child.on('close', (code) => resolve({ code, stderr }))
+    child.stdout.on('data', (b) => {
+      stdout = (stdout + b.toString()).slice(-200000)
+    })
+    child.on('error', (err) => resolve({ code: -1, stderr: String(err.message), stdout: '' }))
+    child.on('close', (code) => resolve({ code, stderr, stdout }))
   })
 }
 
@@ -215,28 +219,75 @@ async function stretch({ data, factor }) {
   return { ok: true, bytes: new Uint8Array(bytes), factor: f, cached: false }
 }
 
+const CODECS = {
+  flac: { encoder: 'flac', args: ['-c:a', 'flac', '-compression_level', '5'] },
+  mp3: { encoder: 'libmp3lame', args: ['-c:a', 'libmp3lame', '-b:a', '320k'] },
+  ogg: { encoder: 'libvorbis', args: ['-c:a', 'libvorbis', '-q:a', '6'] },
+}
+
+let encoderCache = null
+async function encoders() {
+  if (!encoderCache) {
+    const res = await run('ffmpeg', ['-hide_banner', '-encoders'])
+    const names = new Set()
+    const text = `${res.stdout || ''}\n${res.stderr || ''}`
+    for (const line of text.split('\n')) {
+      const m = line.match(/^\s*A[.\w]*\s+(\S+)/)
+      if (m) names.add(m[1])
+    }
+    encoderCache = names
+  }
+  const has = (name) => encoderCache.has(name)
+  return {
+    flac: has('flac'),
+    mp3: has('libmp3lame'),
+    ogg: has('libvorbis'),
+    names: [...encoderCache].sort(),
+  }
+}
+
 /**
- * Lossless container conversion. FLAC goes through ffmpeg; WAV is passed
- * through untouched, so both paths share the same dither/bit-depth choice.
+ * Container conversion. WAV passes through untouched; FLAC, MP3 and OGG go
+ * through ffmpeg. A missing encoder gives a message the UI can show, instead
+ * of a silent failure or a file full of nothing.
  */
-async function encode({ data, format = 'wav' }) {
+async function encode({ data, format = 'wav', encoder = null }) {
   if (format === 'wav') return { ok: true, bytes: data, format }
-  if (format !== 'flac') return { ok: false, error: `formato desconhecido: ${format}` }
+  const spec = CODECS[format]
+  if (!spec) return { ok: false, error: `formato desconhecido: ${format}` }
+  const name = encoder || spec.encoder
+  const available = await encoders()
+  const known = available.names.includes(name)
+  if (!known) {
+    return {
+      ok: false,
+      error: `encoder "${name}" não está disponível neste ffmpeg — exporte WAV/FLAC ou instale um build com ${name}`,
+    }
+  }
 
   const input = Buffer.from(data)
-  const hash = crypto.createHash('sha1').update(input).update('@flac').digest('hex').slice(0, 20)
+  const hash = crypto
+    .createHash('sha1')
+    .update(input)
+    .update(`@${format}@${name}`)
+    .digest('hex')
+    .slice(0, 20)
   const dir = cacheDir()
   await fs.mkdir(dir, { recursive: true })
-  const out = path.join(dir, `${hash}.flac`)
+  const out = path.join(dir, `${hash}.${format}`)
   const tmpIn = path.join(dir, `${hash}.enc.wav`)
   await fs.writeFile(tmpIn, input)
-  const res = await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', tmpIn, '-c:a', 'flac', '-compression_level', '5', out])
+  const args = ['-y', '-loglevel', 'error', '-i', tmpIn]
+  if (encoder) args.push('-c:a', encoder)
+  else args.push(...spec.args)
+  args.push(out)
+  const res = await run('ffmpeg', args)
   fs.rm(tmpIn, { force: true }).catch(() => {})
   if (res.code !== 0) {
     return { ok: false, error: `ffmpeg falhou: ${res.stderr.split('\n').slice(-3).join(' ')}` }
   }
   const bytes = await fs.readFile(out)
-  return { ok: true, bytes: new Uint8Array(bytes), format }
+  return { ok: true, bytes: new Uint8Array(bytes), format, encoder: name }
 }
 
-module.exports = { stretch, transform, encode }
+module.exports = { stretch, transform, encode, encoders }

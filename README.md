@@ -101,7 +101,8 @@ pan, automação, envios pré/pós-fader e clipes de áudio e MIDI, com os mesmo
 crossfades de comp.
 
 - **formato**: 16 bits PCM, 24 bits PCM ou 32 bits float
-- **arquivo**: WAV ou **FLAC** (lossless, com ffmpeg)
+- **arquivo**: WAV, **FLAC** (lossless), **MP3 320k** ou **OGG Vorbis** (via ffmpeg; o menu
+  desabilita o que o build não tiver e explica na hora de exportar)
 - **trecho**: música inteira, **só o loop** ou **só o punch**
 - **dither**: TPDF de 1 LSB para 16/24 (float não precisa)
 - **Mixagem**: um arquivo estéreo

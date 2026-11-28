@@ -39,6 +39,7 @@ import type {
   SepCheck,
   SessionPayload,
   MidiNote,
+  ExportContainer,
   SnapMode,
   TempoPoint,
   Track,
@@ -49,6 +50,7 @@ import { DEFAULT_COMPRESSOR } from './lib/sidechain'
 import { layoutName, layoutOf, panForPair } from './lib/channels'
 import { MidiRecorder, type CapturedNote } from './lib/midiRecorder'
 import { exportRangeOf } from './lib/range'
+import { containerLabel } from './lib/exportFormat'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
 import {
   ACTION_LABELS,
@@ -128,7 +130,12 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false)
   const [wavFormat, setWavFormat] = useState<WavFormat>('24')
   const [wavDither, setWavDither] = useState<WavDither>('tpdf')
-  const [container, setContainer] = useState<'wav' | 'flac'>('wav')
+  const [container, setContainer] = useState<ExportContainer>('wav')
+  const [encoders, setEncoders] = useState<{ flac: boolean; mp3: boolean; ogg: boolean }>({
+    flac: true,
+    mp3: false,
+    ogg: false,
+  })
   const [exportRange, setExportRange] = useState<'all' | 'loop' | 'punch'>('all')
   const [settingsAt, setSettingsAt] = useState(0)
   /** which action is waiting for a key press in the shortcuts editor */
@@ -961,7 +968,7 @@ export default function App() {
       opts?: {
         format?: WavFormat
         dither?: WavDither
-        container?: 'wav' | 'flac'
+        container?: ExportContainer
         range?: { from: number; to: number }
       },
     ) => {
@@ -980,6 +987,10 @@ export default function App() {
       const target = opts?.container ?? container
       const format = opts?.format ?? wavFormat
       const dither = opts?.dither ?? wavDither
+      if (target !== 'wav' && target !== 'flac' && !encoders[target]) {
+        say(`Sem encoder ${target.toUpperCase()} neste ffmpeg — exporte WAV ou FLAC.`, true)
+        return
+      }
       busy.current = true
       try {
         const buffers = new Map<string, AudioBuffer>()
@@ -1000,11 +1011,11 @@ export default function App() {
           scope: { type: 'mix' },
         })
         let bytes = encodeWav(rendered, {
-          format: target === 'flac' && format === '32f' ? '24' : format,
+          format: target !== 'wav' && format === '32f' ? '24' : format,
           dither,
         })
-        if (target === 'flac') {
-          const enc = await window.linha.audio.encode({ data: bytes, format: 'flac' })
+        if (target !== 'wav') {
+          const enc = await window.linha.audio.encode({ data: bytes, format: target })
           if (!enc.ok) {
             say(enc.error, true)
             return
@@ -1020,10 +1031,11 @@ export default function App() {
         if (res) {
           const { peak } = measureBuffer(rendered)
           const secs = (performance.now() - started) / 1000
+          const size = res.size >= 1048576 ? `${(res.size / 1048576).toFixed(1)} MB` : `${Math.round(res.size / 1024)} KB`
           say(
-            `${target.toUpperCase()} ${FORMAT_LABEL[format]}${dither === 'tpdf' && format !== '32f' ? ' + dither' : ''}` +
+            `${containerLabel(target)} · fonte ${FORMAT_LABEL[format]}${dither === 'tpdf' && format !== '32f' ? ' + dither' : ''}` +
               `${range ? ` · trecho ${range.from.toFixed(2)}–${range.to.toFixed(2)} s` : ''} · ` +
-              `${(res.size / 1048576).toFixed(1)} MB · pico ${(20 * Math.log10(Math.max(1e-6, peak))).toFixed(1)} dB · ` +
+              `${size} · pico ${(20 * Math.log10(Math.max(1e-6, peak))).toFixed(1)} dB · ` +
               `render ${secs.toFixed(2)} s para ${rendered.duration.toFixed(2)} s`,
           )
         }
@@ -1033,7 +1045,7 @@ export default function App() {
         busy.current = false
       }
     },
-    [container, engine, exportRange, say, wavDither, wavFormat],
+    [container, encoders, engine, exportRange, say, wavDither, wavFormat],
   )
 
   const exportStems = useCallback(
@@ -1049,6 +1061,10 @@ export default function App() {
       const dither = opts?.dither ?? wavDither
       const source0 = projectRef.current
       const range = exportRangeOf(source0, exportRange)
+      if (container !== 'wav' && container !== 'flac' && !encoders[container]) {
+        say(`Sem encoder ${container.toUpperCase()} neste ffmpeg — exporte WAV ou FLAC.`, true)
+        return
+      }
       busy.current = true
       try {
         const source = projectRef.current
@@ -1075,9 +1091,12 @@ export default function App() {
             scope: { type: 'track', trackId: track.id },
           })
           const safe = track.name.replace(/[\\/:*?"<>|]/g, '-')
-          let bytes = encodeWav(rendered, { format: container === 'flac' && format === '32f' ? '24' : format, dither })
-          if (container === 'flac') {
-            const enc = await window.linha.audio.encode({ data: bytes, format: 'flac' })
+          let bytes = encodeWav(rendered, {
+            format: container !== 'wav' && format === '32f' ? '24' : format,
+            dither,
+          })
+          if (container !== 'wav') {
+            const enc = await window.linha.audio.encode({ data: bytes, format: container })
             if (!enc.ok) {
               say(enc.error, true)
               return
@@ -1102,7 +1121,7 @@ export default function App() {
         if (res) {
           const secs = (performance.now() - started) / 1000
           say(
-            `${res.files} stems ${FORMAT_LABEL[format]} em ${res.path.split('/').pop()}/ · ` +
+            `${res.files} stems ${containerLabel(container)} em ${res.path.split('/').pop()}/ · ` +
               `render ${secs.toFixed(2)} s`,
           )
         }
@@ -1112,7 +1131,7 @@ export default function App() {
         busy.current = false
       }
     },
-    [container, engine, exportRange, project.name, project.tracks, say, wavDither, wavFormat],
+    [container, encoders, engine, exportRange, project.name, project.tracks, say, wavDither, wavFormat],
   )
 
   /* --------------------------------------------------------------- session */
@@ -1496,6 +1515,7 @@ export default function App() {
 
   useEffect(() => {
     if (!window.linha) return
+    void window.linha.audio.encoders().then((e) => setEncoders({ flac: e.flac, mp3: e.mp3, ogg: e.ogg }))
     void window.linha.recovery.check().then(setRecoverable)
     void window.linha.settings.load().then((cfg) => {
       setKeymap({ ...DEFAULT_KEYMAP, ...cfg.keymap })
@@ -2946,9 +2966,17 @@ export default function App() {
                 </label>
                 <label>
                   <span className="caps">arquivo</span>
-                  <select value={container} onChange={(e) => setContainer(e.target.value as 'wav' | 'flac')}>
+                  <select value={container} onChange={(e) => setContainer(e.target.value as ExportContainer)}>
                     <option value="wav">WAV</option>
-                    <option value="flac">FLAC (lossless)</option>
+                    <option value="flac" disabled={!encoders.flac}>
+                      FLAC (lossless){encoders.flac ? '' : ' — sem encoder'}
+                    </option>
+                    <option value="mp3" disabled={!encoders.mp3}>
+                      MP3 320k{encoders.mp3 ? '' : ' — sem encoder'}
+                    </option>
+                    <option value="ogg" disabled={!encoders.ogg}>
+                      OGG Vorbis{encoders.ogg ? '' : ' — sem encoder'}
+                    </option>
                   </select>
                 </label>
                 <label>

@@ -239,6 +239,23 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F27 — MP3 e OGG — **implementado (com fallback explícito)**
+
+`audiofx.encode` cobre `flac`, `mp3` (`libmp3lame -b:a 320k`) e `ogg` (`libvorbis -q:a 6`),
+com `audiofx.encoders()` lendo `ffmpeg -encoders` uma vez e cacheando. Se o encoder pedido não
+existe, a resposta é um erro legível com o nome do encoder — e o menu desabilita a opção. O
+`run()` passou a capturar **stdout** também: a lista de encoders vem no stdout, então a
+primeira versão dizia "sem encoder" para tudo.
+
+Medido (trecho 1–3 s do demo, fonte WAV 16-bit + TPDF): MP3 320k sai com `codec_name=mp3`,
+48 kHz, 2 canais, 2,020 s, 320 kbps, 83 564 bytes; OGG com `codec_name=vorbis`, 48 kHz,
+2 canais, 2,020 s, 192 kbps, 37 897 bytes (contra 387 884 do WAV). Decodificando de volta e
+alinhando: **0 amostras de atraso**, mesma contagem (96 960 frames), **SNR 27,5 dB** e
+correlação **0,9991** nos dois. Pedir um encoder inexistente devolve
+`encoder "libmp3lame_ausente" não está disponível neste ffmpeg — exporte WAV/FLAC…`.
+
+Falta: bitrate/qualidade configurável na UI, Ogg Opus e normalização LUFS antes de codificar.
+
 ### F26 — Capacidade e thread de áudio — **medido, com uma correção real**
 
 Projeto sintético (`__perf` no modo dev): clipes de 8 s compartilhando um buffer, N faixas × 2

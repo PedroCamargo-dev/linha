@@ -500,6 +500,7 @@ ipcMain.handle('session:open', async (_e, opts = {}) => {
 ipcMain.handle('audio:stretch', (_e, payload) => audiofx.stretch(payload))
 ipcMain.handle('audio:transform', (_e, payload) => audiofx.transform(payload))
 ipcMain.handle('audio:encode', (_e, payload) => audiofx.encode(payload))
+ipcMain.handle('audio:encoders', () => audiofx.encoders())
 
 /* Web MIDI asks for the "midi" permission; a DAW should grant it and let the
    controller connect without a prompt nobody can answer. */
@@ -541,7 +542,8 @@ ipcMain.handle('audio:exportStems', async (_e, { files, name, dir: target, ext =
   let count = 0
   for (const f of files) {
     const safe = String(f.name).replace(/[\\/:*?"<>|]/g, '-')
-    await fs.writeFile(path.join(folder, `${safe}.${ext === 'flac' ? 'flac' : 'wav'}`), Buffer.from(f.bytes))
+    const suffix = ['wav', 'flac', 'mp3', 'ogg'].includes(ext) ? ext : 'wav'
+    await fs.writeFile(path.join(folder, `${safe}.${suffix}`), Buffer.from(f.bytes))
     count += 1
   }
   return { path: folder, files: count }
