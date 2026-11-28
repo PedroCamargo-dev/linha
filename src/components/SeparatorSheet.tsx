@@ -32,6 +32,9 @@ type Props = {
   onReSeparate: (trackId: string, model: string) => void
   cacheMb: number
   onClearCache: () => void
+  onInstall: (target: 'demucs' | 'audio') => void
+  installLog: string
+  installing: boolean
 }
 
 const DEEP_MODELS = MODELS.filter((m) => m.group !== 'base')

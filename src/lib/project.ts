@@ -37,6 +37,8 @@ export function emptyProject(): Project {
     bpm: 128,
     beatsPerBar: 4,
     tracks: [],
+    groups: [],
+    markers: [],
     loop: { enabled: false, start: 0, end: 8 },
     duration: 0,
   }

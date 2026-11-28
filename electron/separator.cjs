@@ -15,6 +15,9 @@ const { spawn, execFile } = require('node:child_process')
 let app = null
 let emit = () => {}
 let running = null
+let cancelRequested = false
+let enginesCache = null
+let enginesAt = 0
 
 function init(electronApp, emitter) {
   app = electronApp
@@ -23,6 +26,11 @@ function init(electronApp, emitter) {
 
 function pythonCandidates() {
   if (process.env.LINHA_PYTHON) return [process.env.LINHA_PYTHON]
+  // a bundled sidecar wins: no Python needed on the machine
+  const bundled = process.resourcesPath
+    ? path.join(process.resourcesPath, 'linha-sep', process.platform === 'win32' ? 'linha-sep.exe' : 'linha-sep')
+    : null
+  if (bundled && fsSync.existsSync(bundled)) return [bundled]
   if (process.platform === 'win32') return ['python', 'py', 'python3', 'python3.13', 'python3.12']
   return ['python3', 'python', 'python3.13', 'python3.12', 'python3.11', 'python3.10']
 }
@@ -36,7 +44,8 @@ function probe(cmd, code) {
   })
 }
 
-async function check() {
+async function check({ fresh = false } = {}) {
+  if (!fresh && enginesCache && Date.now() - enginesAt < 30000) return enginesCache
   const result = { demucs: null, audioSeparator: null, ffmpeg: true }
 
   // 1) a python that can actually run demucs (i.e. has torch)
@@ -64,6 +73,8 @@ async function check() {
       break
     }
   }
+  enginesCache = result
+  enginesAt = Date.now()
   return result
 }
 
@@ -148,6 +159,14 @@ function spawnWithProgress(cmd, args, opts) {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { windowsHide: true, ...opts })
     running = child
+    // a cancel pressed while we were still probing must not be lost
+    if (cancelRequested) {
+      try {
+        child.kill('SIGTERM')
+      } catch {
+        /* already gone */
+      }
+    }
     let stderr = ''
     let stdout = ''
     let last = 0
@@ -241,6 +260,7 @@ async function runAudioSeparator(inputPath, modelFile, python, outDir) {
  * song and the same model never run twice.
  */
 async function runModel({ inputPath, model, hash }) {
+  cancelRequested = false
   const engines = await check()
   const [backend, ...rest] = String(model).split(':')
   const name = rest.join(':')
@@ -309,7 +329,52 @@ async function runBytes({ data, name, model }) {
   }
 }
 
+/**
+ * Install a separation engine with pip, streaming the output line by line so
+ * the app can show something during a download that can take minutes.
+ */
+async function install(target) {
+  cancelRequested = false
+  const pkgs =
+    target === 'audio'
+      ? ['audio-separator', 'onnx', 'onnx2torch']
+      : ['demucs', 'numpy']
+  const engines = await check()
+  const python = engines.demucs?.python || engines.audioSeparator?.python || pythonCandidates()[0]
+
+  return new Promise((resolve) => {
+    const child = spawn(python, ['-m', 'pip', 'install', '--user', '--no-input', ...pkgs], {
+      windowsHide: true,
+    })
+    running = child
+    let log = ''
+    const onLine = (buf) => {
+      const text = buf.toString()
+      log = (log + text).slice(-6000)
+      const lines = text.split(/\r?\n/).filter(Boolean)
+      const last = lines[lines.length - 1] || ''
+      const pct = parsePercent(text, 0)
+      emit({ phase: 'install', percent: pct, message: last.slice(0, 120) })
+    }
+    child.stdout.on('data', onLine)
+    child.stderr.on('data', onLine)
+    child.on('error', (err) => {
+      running = null
+      resolve({ ok: false, error: String(err.message), log })
+    })
+    child.on('close', (code) => {
+      running = null
+      resolve({
+        ok: code === 0,
+        error: code === 0 ? undefined : `pip saiu com código ${code}`,
+        log: log.split(/\r?\n/).slice(-8).join('\n'),
+      })
+    })
+  })
+}
+
 function cancel() {
+  cancelRequested = true
   if (running) {
     running.kill('SIGTERM')
     running = null
@@ -324,6 +389,8 @@ module.exports = {
   runModel,
   runBytes,
   cancel,
+  status: () => ({ running: !!running, cancelRequested }),
+  install,
   cacheSize: () => dirSize(cacheRoot()),
   clearCache: () => fs.rm(cacheRoot(), { recursive: true, force: true }).then(() => ({ ok: true })),
   modelSize: () => dirSize(modelRoot()),

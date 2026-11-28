@@ -239,7 +239,20 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
-### F8 — Sidecar empacotado
+### F8 — Sidecar empacotado — **caminho pronto, binário não gerado**
+
+`separator.cjs` procura `resources/linha-sep/linha-sep` (ou `.exe`) antes de qualquer
+Python do sistema. Basta gerar o binário com PyInstaller e colocá-lo ali:
+
+```bash
+pyinstaller --onefile --name linha-sep --collect-all demucs runner.py
+```
+
+O binário fica grande (torch + CUDA ≈ 1,5 GB); a alternativa adotada agora é o
+**instalador embutido** (`sep:install`): o app roda `pip install` com progresso e detecta
+o resultado, sem exigir terminal.
+
+### F8.1 — Sidecar empacotado (especificação)
 
 Distribuir Python é o maior atrito. Dois caminhos:
 

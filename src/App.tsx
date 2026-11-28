@@ -16,7 +16,7 @@ import {
   type RecipeId,
 } from './lib/models'
 import { barsBeats, clamp, fmtShort, fmtTime } from './lib/format'
-import type { Clip, Project, SepCheck, SessionPayload, Track } from './types'
+import type { Clip, Project, SepCheck, SessionPayload, SnapMode, Track } from './types'
 import { encodeWav } from './lib/wav'
 
 export default function App() {
@@ -33,6 +33,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false)
   const [recordingTrack, setRecordingTrack] = useState<string | null>(null)
   const [selectedClip, setSelectedClip] = useState<string | null>(null)
+  const [extraSelected, setExtraSelected] = useState<string[]>([])
   const [pps, setPps] = useState(34)
   const [metro, setMetro] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -58,6 +59,8 @@ export default function App() {
   const [stems, setStems] = useState<StemResult[] | null>(null)
   const [pending, setPending] = useState<Array<{ stem: string; name: string; data: Uint8Array }> | null>(null)
   const [cacheMb, setCacheMb] = useState(0)
+  const [installing, setInstalling] = useState(false)
+  const [installLog, setInstallLog] = useState('')
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const playheadRef = useRef<HTMLDivElement | null>(null)
@@ -73,22 +76,20 @@ export default function App() {
   const [speed, setSpeed] = useState(1)
   const [stretching, setStretching] = useState(false)
   const [monitoring, setMonitoring] = useState(false)
+  const [snap, setSnap] = useState<SnapMode>('beat')
   const baseBuffers = useRef(new Map<string, AudioBuffer>())
   const stretchCache = useRef(new Map<string, string>())
   const [dirty, setDirty] = useState(false)
   const [sessionPath, setSessionPath] = useState<string | null>(null)
-  const skipDirty = useRef(false)
+  /** the project object as last written to disk; identity is the dirty check */
+  const savedProject = useRef<Project | null>(null)
 
   useEffect(() => {
     engine.inputOffset = (Number.isFinite(inputOffset) ? inputOffset : 0) / 1000
   }, [engine, inputOffset])
 
   useEffect(() => {
-    if (skipDirty.current) {
-      skipDirty.current = false
-      return
-    }
-    setDirty(true)
+    setDirty(project !== savedProject.current)
   }, [project])
 
   /** every mutation goes through here so Ctrl+Z has something to undo */
@@ -127,7 +128,19 @@ export default function App() {
   const canRedo = histVersion >= 0 && future.current.length > 0
 
   const duration = useMemo(() => projectDuration(project.tracks), [project.tracks])
-  const anySolo = project.tracks.some((t) => t.solo)
+  const groupOf = useCallback(
+    (t: Track) => (t.group ? project.groups.find((g) => g.id === t.group) : undefined),
+    [project.groups],
+  )
+  const audibleTracks = useMemo(
+    () =>
+      project.tracks.map((t) => {
+        const g = groupOf(t)
+        return g ? { ...t, mute: t.mute || g.mute, solo: t.solo || g.solo } : t
+      }),
+    [groupOf, project.tracks],
+  )
+  const anySolo = audibleTracks.some((t) => t.solo)
 
   const say = useCallback((msg: string, bad = false) => {
     setToast({ msg, bad })
@@ -142,12 +155,12 @@ export default function App() {
 
   useEffect(() => {
     engine.sync({
-      tracks: project.tracks,
+      tracks: audibleTracks,
       loop: project.loop,
       bpm: project.bpm,
       beatsPerBar: project.beatsPerBar,
     })
-  }, [engine, project.tracks, project.loop, project.bpm, project.beatsPerBar])
+  }, [audibleTracks, engine, project.loop, project.bpm, project.beatsPerBar])
 
   const refreshInputs = useCallback(async () => {
     try {
@@ -359,7 +372,10 @@ export default function App() {
       setEngines(r)
       setEnginesChecked(true)
     })
-    const off = window.linha.sep.onProgress((p) => setProgress(p))
+    const off = window.linha.sep.onProgress((p) => {
+      if (p.phase === 'install') setInstallLog((p as { message?: string }).message ?? '')
+      else setProgress(p)
+    })
     void window.linha.sep.cacheSize().then((b) => setCacheMb(b / 1048576))
     return off
   }, [])
@@ -774,7 +790,19 @@ export default function App() {
       const master = offline.createGain()
       master.gain.value = 1
       master.connect(offline.destination)
-      const anySolo = project.tracks.some((t) => t.solo)
+      const groupOf = useCallback(
+    (t: Track) => (t.group ? project.groups.find((g) => g.id === t.group) : undefined),
+    [project.groups],
+  )
+  const audibleTracks = useMemo(
+    () =>
+      project.tracks.map((t) => {
+        const g = groupOf(t)
+        return g ? { ...t, mute: t.mute || g.mute, solo: t.solo || g.solo } : t
+      }),
+    [groupOf, project.tracks],
+  )
+  const anySolo = audibleTracks.some((t) => t.solo)
 
       for (const track of project.tracks) {
         const audible = !track.mute && (!anySolo || track.solo)
@@ -891,6 +919,8 @@ export default function App() {
         bpm: project.bpm,
         beatsPerBar: project.beatsPerBar,
         loop: project.loop,
+        groups: project.groups,
+        markers: project.markers,
         inputOffset,
         speed: 1,
         audio,
@@ -902,7 +932,7 @@ export default function App() {
       const target = overridePath ?? (saveAs ? undefined : sessionPath ?? undefined)
       const res = await window.linha.saveSession(payload, { path: target })
       if (res) {
-        skipDirty.current = true
+        savedProject.current = projectRef.current
         setDirty(false)
         setSessionPath(res.path)
         if (!quiet) say(`Sessão salva · ${res.files} áudio(s) · ${res.path.split('/').pop()}`)
@@ -959,18 +989,20 @@ export default function App() {
         })
       }
 
-      skipDirty.current = true
       const loaded: Project = {
         name: res.session.name,
         bpm: res.session.bpm,
         beatsPerBar: res.session.beatsPerBar,
         loop: res.session.loop,
         tracks,
+        groups: res.session.groups ?? [],
+        markers: res.session.markers ?? [],
         duration: projectDuration(tracks),
       }
       past.current = []
       future.current = []
       projectRef.current = loaded
+      savedProject.current = loaded
       setProject(loaded)
       if (typeof res.session.inputOffset === 'number') setInputOffset(res.session.inputOffset)
       setSelectedClip(null)
@@ -990,6 +1022,7 @@ export default function App() {
         position: () => engine.getPosition(),
         inputOffset: () => engine.inputOffset,
         saveTo: (p: string) => saveSession(false, p),
+        autosave: () => saveSession(false, sessionPath ?? undefined, true),
         exportTo: (p: string) => exportMix(p),
         openFrom: (p: string) => openSession(p),
       }
@@ -1003,6 +1036,74 @@ export default function App() {
     }, 60000)
     return () => window.clearInterval(id)
   }, [dirty, saveSession, saving, sessionPath])
+
+  /* --------------------------------------------------------------- groups */
+
+  const addGroup = useCallback(
+    (trackId?: string) => {
+      const id = uid('grp')
+      commit((p) => ({
+        ...p,
+        groups: [...p.groups, { id, name: `Grupo ${p.groups.length + 1}`, collapsed: false, mute: false, solo: false }],
+        tracks: trackId ? p.tracks.map((t) => (t.id === trackId ? { ...t, group: id } : t)) : p.tracks,
+      }))
+    },
+    [commit],
+  )
+
+  const groupPatch = useCallback(
+    (id: string, patch: Partial<Project['groups'][number]>) => {
+      commit((p) => ({
+        ...p,
+        groups: p.groups.map((g) => (g.id === id ? { ...g, ...patch } : g)),
+      }))
+    },
+    [commit],
+  )
+
+  const assignToGroup = useCallback(
+    (groupId: string, trackId: string) => {
+      commit((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, group: groupId } : t)),
+      }))
+    },
+    [commit],
+  )
+
+  /* -------------------------------------------------------------- markers */
+
+  const addMarker = useCallback(
+    (time?: number) => {
+      const at = time && time > 0 ? time : engine.getPosition()
+      commit((p) => ({
+        ...p,
+        markers: [
+          ...p.markers,
+          { id: uid('mk'), time: at, name: `Marcador ${p.markers.length + 1}` },
+        ].sort((a, b) => a.time - b.time),
+      }))
+      say('Marcador criado no playhead. Duplo clique renomeia.')
+    },
+    [commit, engine, say],
+  )
+
+  const renameMarker = useCallback(
+    (id: string, name: string) => {
+      commit((p) => ({
+        ...p,
+        markers: p.markers.map((m) => (m.id === id ? { ...m, name } : m)),
+      }))
+    },
+    [commit],
+  )
+
+  const deleteMarker = useCallback(
+    (id: string) => {
+      commit((p) => ({ ...p, markers: p.markers.filter((m) => m.id !== id) }))
+    },
+    [commit],
+  )
 
   /* --------------------------------------------------------------- editing */
 
@@ -1112,14 +1213,66 @@ export default function App() {
     say(`${track.name} duplicado. Divida com S nos pontos do solo.`)
   }, [project.tracks, say, selectedClip])
 
+  const selectedIds = useMemo(
+    () => (selectedClip ? [selectedClip, ...extraSelected.filter((id) => id !== selectedClip)] : []),
+    [extraSelected, selectedClip],
+  )
+
+  const selectClip = useCallback(
+    (id: string | null, additive = false) => {
+      if (id && additive) {
+        // ctrl+click toggles, and the clip that was primary joins the set
+        setExtraSelected((prev) => {
+          const set = new Set(prev)
+          if (set.has(id)) {
+            set.delete(id)
+          } else {
+            set.add(id)
+            if (selectedClip && selectedClip !== id) set.add(selectedClip)
+          }
+          return [...set]
+        })
+        setSelectedClip(id)
+        return
+      }
+      setSelectedClip(id)
+      setExtraSelected([])
+    },
+    [selectedClip],
+  )
+
   const deleteSelected = useCallback(() => {
-    if (!selectedClip) return
+    if (!selectedIds.length) return
     commit((p) => ({
       ...p,
-      tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => c.id !== selectedClip) })),
+      tracks: p.tracks.map((t) => ({
+        ...t,
+        clips: t.clips.filter((c) => !selectedIds.includes(c.id)),
+      })),
     }))
     setSelectedClip(null)
-  }, [selectedClip])
+    setExtraSelected([])
+  }, [commit, selectedIds])
+
+  const retrackClip = useCallback(
+    (clipId: string, toTrackId: string) => {
+      commit((p) => {
+        const from = p.tracks.find((t) => t.clips.some((c) => c.id === clipId))
+        const clip = from?.clips.find((c) => c.id === clipId)
+        if (!from || !clip || from.id === toTrackId) return p
+        return {
+          ...p,
+          tracks: p.tracks.map((t) => {
+            if (t.id === from.id) return { ...t, clips: t.clips.filter((c) => c.id !== clipId) }
+            if (t.id === toTrackId) return { ...t, clips: [...t.clips, clip] }
+            return t
+          }),
+        }
+      })
+      say('Clipe movido de canal.')
+    },
+    [commit, say],
+  )
 
   /* -------------------------------------------------------------- keyboard */
 
@@ -1178,6 +1331,10 @@ export default function App() {
           e.preventDefault()
           duplicateTrack()
           break
+        case 'KeyM':
+          e.preventDefault()
+          addMarker()
+          break
         case 'Home':
           stopAll()
           break
@@ -1200,6 +1357,7 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [
+    addMarker,
     addTrack,
     deleteSelected,
     duplicateTrack,
@@ -1334,9 +1492,24 @@ export default function App() {
           onSeek={seek}
           onUpdateTrack={updateTrack}
           onMoveClip={moveClip}
-          onSelectClip={setSelectedClip}
+          onSelectClip={selectClip}
+          onRetrackClip={retrackClip}
+          selectedIds={selectedIds}
           onLoop={loopPatch}
           onAddTrack={addTrack}
+          onAddGroup={() => addGroup(project.tracks.find((t) => t.clips.some((c) => c.id === selectedClip))?.id)}
+          snap={snap}
+          onSnap={setSnap}
+          onMarkerAdd={addMarker}
+          onMarkerRename={renameMarker}
+          onMarkerDelete={deleteMarker}
+          onGroupToggle={(id) => {
+            const g = project.groups.find((x) => x.id === id)
+            if (g) groupPatch(id, { collapsed: !g.collapsed })
+          }}
+          onGroupMute={(id, v) => groupPatch(id, { mute: v })}
+          onGroupSolo={(id, v) => groupPatch(id, { solo: v })}
+          onGroupAssign={assignToGroup}
           devices={devices}
           onTrimClip={(trackId, clipId, patch) =>
             commit((p) => ({
@@ -1466,6 +1639,24 @@ export default function App() {
         tracks={project.tracks}
         onReSeparate={(trackId, modelId) => void reSeparate(trackId, modelId)}
         cacheMb={cacheMb}
+        installing={installing}
+        installLog={installLog}
+        onInstall={async (target) => {
+          if (!window.linha) return
+          setInstalling(true)
+          setInstallLog('iniciando pip…')
+          const res = await window.linha.sep.install(target)
+          setInstalling(false)
+          setInstallLog(res.ok ? 'instalado. Verificando…' : `falhou: ${res.error ?? ''}`)
+          if (res.ok) {
+            const again = await window.linha.sep.check()
+            setEngines(again)
+            void window.linha.sep.cacheSize().then((b) => setCacheMb(b / 1048576))
+            say('Motor instalado. Já pode separar.')
+          } else {
+            say('A instalação falhou. Veja o log na folha.', true)
+          }
+        }}
         onClearCache={() => {
           void window.linha?.sep.clearCache().then(() => {
             setCacheMb(0)

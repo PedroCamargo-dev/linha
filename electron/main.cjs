@@ -134,6 +134,8 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
     bpm: payload.bpm,
     beatsPerBar: payload.beatsPerBar,
     loop: payload.loop,
+    groups: payload.groups || [],
+    markers: payload.markers || [],
     savedAt: new Date().toISOString(),
     inputOffset: payload.inputOffset,
     tracks: (payload.tracks || []).map((t) => ({
@@ -147,6 +149,8 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
       kind: t.kind,
       source: t.source,
       stem: t.stem,
+      group: t.group,
+      inputId: t.inputId,
       clips: (t.clips || []).map((c) => ({
         id: c.id,
         name: c.name,
@@ -251,6 +255,8 @@ ipcMain.handle('sep:runBytes', (_e, { data, name, model }) =>
 )
 
 ipcMain.handle('sep:cancel', () => separator.cancel())
+ipcMain.handle('sep:install', (_e, target) => separator.install(target))
+ipcMain.handle('sep:status', () => separator.status())
 ipcMain.handle('sep:cacheSize', () => separator.cacheSize())
 ipcMain.handle('sep:modelSize', () => separator.modelSize())
 ipcMain.handle('sep:clearCache', () => separator.clearCache())

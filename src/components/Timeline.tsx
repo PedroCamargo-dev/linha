@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import type { Clip, Project, Track } from '../types'
+import type { Clip, Group, Project, SnapMode, Track } from '../types'
 import { clamp, fmtShort } from '../lib/format'
 import { getPeaks } from '../audio/peaks'
 
@@ -27,9 +27,21 @@ type Props = {
   onSeek: (t: number) => void
   onUpdateTrack: (id: string, patch: Partial<Track>) => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
-  onSelectClip: (id: string | null) => void
+  onSelectClip: (id: string | null, additive?: boolean) => void
+  onRetrackClip: (clipId: string, toTrackId: string) => void
+  selectedIds: string[]
   onLoop: (patch: Partial<Project['loop']>) => void
   onAddTrack: () => void
+  onAddGroup: () => void
+  snap: SnapMode
+  onSnap: (s: SnapMode) => void
+  onMarkerAdd: (time: number) => void
+  onMarkerRename: (id: string, name: string) => void
+  onMarkerDelete: (id: string) => void
+  onGroupToggle: (id: string) => void
+  onGroupMute: (id: string, v: boolean) => void
+  onGroupSolo: (id: string, v: boolean) => void
+  onGroupAssign: (groupId: string, trackId: string) => void
   devices: MediaDeviceInfo[]
   onTrimClip: (trackId: string, clipId: string, patch: Partial<Clip>) => void
   onSplit: () => void
@@ -57,8 +69,20 @@ export function Timeline(props: Props) {
     onUpdateTrack,
     onMoveClip,
     onSelectClip,
+    onRetrackClip,
+    selectedIds,
     onLoop,
     onAddTrack,
+    onAddGroup,
+    snap,
+    onSnap,
+    onMarkerAdd,
+    onMarkerRename,
+    onMarkerDelete,
+    onGroupToggle,
+    onGroupMute,
+    onGroupSolo,
+    onGroupAssign,
     devices,
     onTrimClip,
     onSplit,
@@ -72,6 +96,7 @@ export function Timeline(props: Props) {
 
   const beat = 60 / project.bpm
   const bar = beat * project.beatsPerBar
+  const snapStep = snap === 'off' ? 0 : snap === 'bar' ? bar : beat
   const barPx = bar * pps
   const beatPx = beat * pps
   const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
@@ -93,6 +118,24 @@ export function Timeline(props: Props) {
     }
     return out
   }, [bar, barPx, span])
+
+  const rows: Array<
+    { type: 'group'; group: Group } | { type: 'track'; track: Track; index: number }
+  > = []
+  {
+    const seen = new Set<string>()
+    project.tracks.forEach((track, index) => {
+      const group = track.group ? project.groups.find((g) => g.id === track.group) : undefined
+      if (group) {
+        if (!seen.has(group.id)) {
+          seen.add(group.id)
+          rows.push({ type: 'group', group })
+        }
+        if (group.collapsed) return
+      }
+      rows.push({ type: 'track', track, index })
+    })
+  }
 
   const rulerRef = useRef<HTMLDivElement | null>(null)
 
@@ -190,6 +233,30 @@ export function Timeline(props: Props) {
                 <span className="handle r" onPointerDown={dragLoop('r')} />
               </div>
             )}
+            {project.markers.map((m) => (
+              <button
+                key={m.id}
+                className="marker"
+                style={{ left: m.time * pps }}
+                title={`${m.name} · clique vai até ele · duplo clique renomeia · clique direito remove`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSeek(m.time)
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation()
+                  const name = window.prompt?.('Nome do marcador', m.name)
+                  if (name) onMarkerRename(m.id, name)
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  onMarkerDelete(m.id)
+                }}
+              >
+                <i />
+                <span>{m.name}</span>
+              </button>
+            ))}
             {project.tracks.length > 0 && <div className="headmark" ref={headRef} />}
           </div>
         </div>
@@ -199,42 +266,108 @@ export function Timeline(props: Props) {
         )}
         {project.tracks.length === 0 && empty}
 
-        {project.tracks.map((track, i) => (
-          <div className="row" key={track.id}>
-            <PatchCell
-              track={track}
-              index={i}
-              selected={selectedClip !== null && track.clips.some((c) => c.id === selectedClip)}
-              recording={recordingTrack === track.id}
-              anySolo={anySolo}
-              devices={devices}
-              onUpdate={(patch) => onUpdateTrack(track.id, patch)}
-            />
-            <div className="lane" style={{ width, ...gridStyle }}>
-              {track.clips.map((clip) => (
-                <ClipView
-                  key={clip.id}
-                  clip={clip}
-                  track={track}
-                  pps={pps}
-                  beat={beat}
-                  selected={selectedClip === clip.id}
-                  onMove={onMoveClip}
-                  onTrim={onTrimClip}
-                  onSelect={onSelectClip}
-                />
-              ))}
+        {rows.map((row) =>
+          row.type === 'group' ? (
+            <div className="grouprow" key={row.group.id}>
+              <div className="pcell-group">
+                <button
+                  className="gcaret"
+                  onClick={() => onGroupToggle(row.group.id)}
+                  aria-label={row.group.collapsed ? 'Abrir grupo' : 'Fechar grupo'}
+                >
+                  {row.group.collapsed ? '▸' : '▾'}
+                </button>
+                <span className="gname">{row.group.name}</span>
+                <button
+                  className={`key${row.group.mute ? ' on' : ''}`}
+                  onClick={() => onGroupMute(row.group.id, !row.group.mute)}
+                  title="Mudo no grupo"
+                >
+                  M
+                </button>
+                <button
+                  className={`key solo${row.group.solo ? ' on' : ''}`}
+                  onClick={() => onGroupSolo(row.group.id, !row.group.solo)}
+                  title="Solo no grupo"
+                >
+                  S
+                </button>
+                <select
+                  className="gadd"
+                  value=""
+                  onChange={(e) => e.target.value && onGroupAssign(row.group.id, e.target.value)}
+                  title="Trazer um canal para este grupo"
+                  aria-label="Adicionar canal ao grupo"
+                >
+                  <option value="">+</option>
+                  {project.tracks
+                    .filter((t) => t.group !== row.group.id)
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="lane group" style={{ width, ...gridStyle }} />
             </div>
-          </div>
-        ))}
+          ) : (
+            <div className="row" key={row.track.id}>
+              <PatchCell
+                track={row.track}
+                index={row.index}
+                selected={selectedClip !== null && row.track.clips.some((c) => c.id === selectedClip)}
+                recording={recordingTrack === row.track.id}
+                anySolo={anySolo}
+                devices={devices}
+                onUpdate={(patch) => onUpdateTrack(row.track.id, patch)}
+              />
+              <div className="lane" data-track-id={row.track.id} style={{ width, ...gridStyle }}>
+                {row.track.clips.map((clip) => (
+                  <ClipView
+                    key={clip.id}
+                    clip={clip}
+                    track={row.track}
+                    pps={pps}
+                    beat={snapStep || beat}
+                    selected={selectedIds.includes(clip.id)}
+                    onMove={onMoveClip}
+                    onTrim={onTrimClip}
+                    onSelect={onSelectClip}
+                    onRetrack={onRetrackClip}
+                  />
+                ))}
+              </div>
+            </div>
+          ),
+        )}
 
         {project.tracks.length > 0 && (
           <div className="addrow">
             <div className="pcell-add">
               <button onClick={onAddTrack}>+ canal</button>
+              <button onClick={onAddGroup} title="Criar grupo e mover o canal selecionado para ele">
+                + grupo
+              </button>
             </div>
             <div className="dash" />
             <div className="edithint">
+              <label className="snapwrap">
+                <span>snap</span>
+                <select
+                  className="snapsel"
+                  value={snap}
+                  onChange={(e) => onSnap(e.target.value as SnapMode)}
+                  aria-label="Encaixe dos clipes"
+                >
+                  <option value="beat">batida</option>
+                  <option value="bar">compasso</option>
+                  <option value="off">livre</option>
+                </select>
+              </label>
+              <button onClick={() => onMarkerAdd(0)} title="Marcador no playhead (M)">
+                marcador <b>M</b>
+              </button>
               <button onClick={onUndo} disabled={!canUndo} title="Desfazer (Ctrl+Z)">
                 desfazer <b>⌃Z</b>
               </button>
@@ -280,10 +413,11 @@ type ClipProps = {
   selected: boolean
   onMove: (trackId: string, clipId: string, start: number) => void
   onTrim: (trackId: string, clipId: string, patch: Partial<Clip>) => void
-  onSelect: (id: string | null) => void
+  onSelect: (id: string | null, additive?: boolean) => void
+  onRetrack: (clipId: string, toTrackId: string) => void
 }
 
-function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect }: ClipProps) {
+function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect, onRetrack }: ClipProps) {
   const hex = trackHex(track.color)
   const peak = getPeaks(clip.bufferId)?.peak ?? 0
   const peakDb = peak > 0 ? `${(20 * Math.log10(peak)).toFixed(1).replace('-', '−')} dB` : 'mudo'
@@ -293,14 +427,14 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect }
 
   const down = (e: React.PointerEvent) => {
     e.stopPropagation()
-    onSelect(clip.id)
+    onSelect(clip.id, e.ctrlKey || e.metaKey)
     const startX = e.clientX
     const origin = clip.start
-    let moved = false
+    let lastY = e.clientY
     setDragging(true)
     const move = (ev: PointerEvent) => {
       const dt = (ev.clientX - startX) / pps
-      if (Math.abs(ev.clientX - startX) > 2) moved = true
+      lastY = ev.clientY
       const snapped = Math.max(0, Math.round((origin + dt) / beat) * beat)
       onMove(track.id, clip.id, snapped)
     }
@@ -308,7 +442,10 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect }
       setDragging(false)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
-      if (!moved) onSelect(clip.id)
+      // dropping on another channel moves the clip there
+      const lane = document.elementFromPoint(startX + 4, lastY)?.closest('[data-track-id]')
+      const to = lane?.getAttribute('data-track-id')
+      if (to && to !== track.id) onRetrack(clip.id, to)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)

@@ -15,6 +15,22 @@ export type Clip = {
   baseBufferId?: string
 }
 
+export type Group = {
+  id: string
+  name: string
+  collapsed: boolean
+  mute: boolean
+  solo: boolean
+}
+
+export type Marker = {
+  id: string
+  time: number
+  name: string
+}
+
+export type SnapMode = 'off' | 'beat' | 'bar'
+
 export type Track = {
   id: string
   name: string
@@ -27,6 +43,8 @@ export type Track = {
   armed: boolean
   kind: 'stem' | 'instrument'
   source: string
+  /** which group (folder) this channel belongs to */
+  group?: string
   /** which audio input this channel records from (device id) */
   inputId?: string
   /** where the audio came from on disk, when it is still there (re-separation) */
@@ -41,6 +59,8 @@ export type Project = {
   bpm: number
   beatsPerBar: number
   tracks: Track[]
+  groups: Group[]
+  markers: Marker[]
   loop: { enabled: boolean; start: number; end: number }
   duration: number
 }
@@ -70,6 +90,8 @@ export type SessionPayload = {
   bpm: number
   beatsPerBar: number
   loop: { enabled: boolean; start: number; end: number }
+  groups: Group[]
+  markers: Marker[]
   inputOffset: number
   speed?: number
   tracks: Array<Omit<Track, 'clips'> & { clips: Array<Omit<Clip, 'bufferId'> & { buffer: string }> }>
@@ -85,6 +107,8 @@ export type SessionFile = {
     bpm: number
     beatsPerBar: number
     loop: { enabled: boolean; start: number; end: number }
+    groups?: Group[]
+    markers?: Marker[]
     inputOffset?: number
     tracks: Array<{
       id: string
@@ -151,6 +175,8 @@ declare global {
         run: (opts: { filePath: string; model: string }) => Promise<SepResult>
         runBytes: (opts: { data: Uint8Array; name: string; model: string }) => Promise<SepResult>
         cancel: () => Promise<boolean>
+        install: (target: 'demucs' | 'audio') => Promise<{ ok: boolean; error?: string; log: string }>
+        status: () => Promise<{ running: boolean; cancelRequested: boolean }>
         cacheSize: () => Promise<number>
         modelSize: () => Promise<number>
         clearCache: () => Promise<{ ok: boolean }>
@@ -163,6 +189,8 @@ declare global {
           | { ok: false; error: string }
         >
         cancel: () => Promise<boolean>
+        install: (target: 'demucs' | 'audio') => Promise<{ ok: boolean; error?: string; log: string }>
+        status: () => Promise<{ running: boolean; cancelRequested: boolean }>
         cacheSize: () => Promise<number>
         clearCache: () => Promise<{ ok: boolean }>
         onProgress: (cb: (p: { phase: string; percent: number }) => void) => () => void

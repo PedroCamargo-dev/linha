@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('linha', {
     run: (opts) => ipcRenderer.invoke('sep:run', opts),
     runBytes: (opts) => ipcRenderer.invoke('sep:runBytes', opts),
     cancel: () => ipcRenderer.invoke('sep:cancel'),
+    install: (target) => ipcRenderer.invoke('sep:install', target),
+    status: () => ipcRenderer.invoke('sep:status'),
     cacheSize: () => ipcRenderer.invoke('sep:cacheSize'),
     modelSize: () => ipcRenderer.invoke('sep:modelSize'),
     clearCache: () => ipcRenderer.invoke('sep:clearCache'),
