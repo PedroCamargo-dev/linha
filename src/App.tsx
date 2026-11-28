@@ -47,7 +47,7 @@ import type {
 import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/wav'
 import { measureBuffer, measureRange, renderProject } from './lib/render'
 import { DEFAULT_COMPRESSOR } from './lib/sidechain'
-import { layoutName, layoutOf, panForPair } from './lib/channels'
+import { layoutName, layoutOf, pairCount, panForPair } from './lib/channels'
 import { MidiRecorder, type CapturedNote } from './lib/midiRecorder'
 import { exportRangeOf } from './lib/range'
 import { containerLabel } from './lib/exportFormat'
@@ -3408,6 +3408,25 @@ export default function App() {
                     >
                       {sn.preFader ? 'pré' : 'pós'}
                     </button>
+                    {dest && layoutOf(dest.channels) > 2 && (
+                      <select
+                        className="pairsel"
+                        value={sn.toPair ?? 0}
+                        onChange={(e) =>
+                          updateSends(sendPanelTrack.id, (list) =>
+                            list.map((x) => (x.id === sn.id ? { ...x, toPair: Number(e.target.value) } : x)),
+                          )
+                        }
+                        title="Qual par do destino recebe o envio"
+                        aria-label="Par de destino do envio"
+                      >
+                        {Array.from({ length: pairCount(layoutOf(dest.channels)) }, (_, p) => (
+                          <option key={p} value={p}>
+                            {p === 0 ? 'frente' : p === 1 ? 'trás' : `par ${p + 1}`}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       className="pcdel"
                       style={{ opacity: 1 }}

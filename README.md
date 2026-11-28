@@ -176,6 +176,8 @@ dinâmica → multicanal**:
 - cada par tem o **seu pan** (frente usa o pan do strip, traseiro tem controle próprio)
 - o fader e o mudo/solo valem para os N canais; o compressor fica de fora em faixas largas
   (ele é estéreo)
+- um envio para um destino largo pode escolher **qual par recebe**: frente (1/2), trás (3/4) ou
+  o terceiro par no layout de 6 canais — o seletor aparece na linha do envio
 - a monitoração passa pelo downmix do navegador; o render offline grava o arquivo com o
   número de canais da maior faixa
 

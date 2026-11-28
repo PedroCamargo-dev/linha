@@ -2604,3 +2604,13 @@
 .scopetoggle input:disabled + * {
   opacity: 0.5;
 }
+
+.pairsel {
+  height: 20px;
+  border: 1px solid var(--line);
+  background: var(--board);
+  color: var(--chalk-2);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8px;
+  padding: 0 2px;
+}

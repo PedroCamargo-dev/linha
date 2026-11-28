@@ -28,6 +28,12 @@ export function clipChannelOf(clip: { channel?: number }, channels: ChannelCount
   return Math.min(channels - 1, index)
 }
 
+/** Which stereo pair of a destination a send feeds, clamped to the layout. */
+export function sendPairOf(toPair: number | undefined, destinationChannels: ChannelCount): number {
+  const pair = Math.max(0, Math.round(toPair ?? 0))
+  return Math.min(pair, Math.max(0, pairCount(destinationChannels) - 1))
+}
+
 /** Speaker layout label, as the mixer would show it. */
 export function layoutName(channels: ChannelCount): string {
   switch (channels) {

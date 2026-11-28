@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clipChannelOf, layoutName, layoutOf, pairCount, panForPair } from './channels'
+import { clipChannelOf, layoutName, layoutOf, pairCount, panForPair, sendPairOf } from './channels'
 
 describe('channel layouts', () => {
   it('snaps to the supported layouts', () => {
@@ -38,5 +38,27 @@ describe('channel layouts', () => {
     expect(layoutName(2)).toBe('estéreo')
     expect(layoutName(4)).toContain('4.0')
     expect(layoutName(6)).toContain('6 canais')
+  })
+})
+
+describe('send pairs', () => {
+  it('defaults to the front pair', () => {
+    expect(sendPairOf(undefined, 4)).toBe(0)
+    expect(sendPairOf(0, 4)).toBe(0)
+  })
+
+  it('lands on the rear pair of a 4.0 destination', () => {
+    expect(sendPairOf(1, 4)).toBe(1)
+  })
+
+  it('clamps past the last pair', () => {
+    expect(sendPairOf(5, 4)).toBe(1)
+    expect(sendPairOf(9, 2)).toBe(0)
+    expect(sendPairOf(-2, 4)).toBe(0)
+  })
+
+  it('allows a third pair on 6 channels', () => {
+    expect(sendPairOf(2, 6)).toBe(2)
+    expect(sendPairOf(3, 6)).toBe(2)
   })
 })

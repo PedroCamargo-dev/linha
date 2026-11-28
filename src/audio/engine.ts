@@ -6,7 +6,7 @@ import { scheduleAudioClip } from '../lib/clip'
 import { reaches } from '../lib/routing'
 import { envelopeValueAt } from '../lib/envelope'
 import { beatTicks } from '../lib/tempo'
-import { clipChannelOf, layoutOf, pairCount, panForPair } from '../lib/channels'
+import { clipChannelOf, layoutOf, pairCount, panForPair, sendPairOf } from '../lib/channels'
 import {
   createSidechainNode,
   DEFAULT_COMPRESSOR,
@@ -52,6 +52,10 @@ export { envelopeValueAt } from '../lib/envelope'
 type SendNode = {
   gain: GainNode
   preFader: boolean
+  /** pair index when the send targets a wide destination */
+  pair: number
+  split?: ChannelSplitterNode
+  merge?: ChannelMergerNode
 }
 
 export { reaches } from '../lib/routing'
@@ -440,7 +444,7 @@ export class Engine {
    */
   private syncSends(state: EngineState) {
     const now = this.ctx.currentTime
-    const wanted = new Map<string, { to: string; gain: number; preFader: boolean }>()
+    const wanted = new Map<string, { to: string; gain: number; preFader: boolean; pair: number }>()
     const edges: Array<[string, string]> = []
 
     for (const t of state.tracks) {
@@ -451,18 +455,23 @@ export class Engine {
         if (wanted.has(key)) continue
         // refuse a cycle: this edge would let the destination reach the source
         if (reaches(s.to, t.id, edges)) continue
-        wanted.set(key, { to: s.to, gain: s.gain, preFader: s.preFader })
+        wanted.set(key, { to: s.to, gain: s.gain, preFader: s.preFader, pair: Math.max(0, Math.round(s.toPair ?? 0)) })
         edges.push([t.id, s.to])
       }
     }
 
+    const drop = (node: SendNode) => {
+      try {
+        node.gain.disconnect()
+        node.split?.disconnect()
+        node.merge?.disconnect()
+      } catch {
+        /* already gone */
+      }
+    }
     for (const [key, node] of this.sendNodes) {
       if (!wanted.has(key)) {
-        try {
-          node.gain.disconnect()
-        } catch {
-          /* already gone */
-        }
+        drop(node)
         this.sendNodes.delete(key)
       }
     }
@@ -473,21 +482,31 @@ export class Engine {
       const dst = this.nodes.get(to)
       if (!src || !dst) continue
       let node = this.sendNodes.get(key)
-      if (node && node.preFader !== s.preFader) {
-        try {
-          node.gain.disconnect()
-        } catch {
-          /* already gone */
-        }
+      if (node && (node.preFader !== s.preFader || node.pair !== s.pair)) {
+        drop(node)
         this.sendNodes.delete(key)
         node = undefined
       }
       if (!node) {
         const gain = this.ctx.createGain()
         gain.gain.value = s.gain
-        ;(s.preFader ? src.pre : src.input).connect(gain)
+        const dstChannels = layoutOf(state.tracks.find((x) => x.id === s.to)?.channels)
+        const source = s.preFader ? src.pre : src.input
+        if (dstChannels > 2 && s.pair > 0) {
+          // route into a specific pair of a wide destination
+          const split = this.ctx.createChannelSplitter(2)
+          const merge = this.ctx.createChannelMerger(dstChannels)
+          const pair = sendPairOf(s.pair, dstChannels)
+          source.connect(split)
+          split.connect(merge, 0, pair * 2)
+          split.connect(merge, 1, pair * 2 + 1)
+          merge.connect(gain)
+          node = { gain, preFader: s.preFader, pair: s.pair, split, merge }
+        } else {
+          source.connect(gain)
+          node = { gain, preFader: s.preFader, pair: s.pair }
+        }
         gain.connect(dst.pre)
-        node = { gain, preFader: s.preFader }
         this.sendNodes.set(key, node)
       }
       node.gain.gain.setTargetAtTime(s.gain, now, 0.01)

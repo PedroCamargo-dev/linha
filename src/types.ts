@@ -100,6 +100,8 @@ export type Send = {
   gain: number
   /** pre-fader taps before the volume/mute gain */
   preFader: boolean
+  /** for a multichannel destination, which stereo pair receives the send */
+  toPair?: number
 }
 
 export type AutomationPoint = {

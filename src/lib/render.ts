@@ -4,7 +4,7 @@ import { envelopeValueAt } from './envelope'
 import { ccCutoff, ccGainCurve, DEFAULT_INSTRUMENT } from './midi'
 import { reaches } from './routing'
 import { scheduleNote } from './synth'
-import { clipChannelOf, layoutOf, pairCount, panForPair } from './channels'
+import { clipChannelOf, layoutOf, pairCount, panForPair, sendPairOf } from './channels'
 import { slicesFor } from './takes'
 import { createSidechainNode, ensureSidechainModule, setSidechainParams } from './sidechain'
 
@@ -173,7 +173,20 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
         edges.push([track.id, send.to])
         const gain = ctx.createGain()
         gain.gain.value = send.gain
-        ;(send.preFader ? src.pre : src.input).connect(gain)
+        const dstChannels = dst.channels
+        const source = send.preFader ? src.pre : src.input
+        const pair = Math.max(0, Math.round(send.toPair ?? 0))
+        if (dstChannels > 2 && pair > 0) {
+          const split = ctx.createChannelSplitter(2)
+          const merge = ctx.createChannelMerger(dstChannels)
+          const at = sendPairOf(pair, layoutOf(dstChannels))
+          source.connect(split)
+          split.connect(merge, 0, at * 2)
+          split.connect(merge, 1, at * 2 + 1)
+          merge.connect(gain)
+        } else {
+          source.connect(gain)
+        }
         gain.connect(dst.pre)
       }
     }

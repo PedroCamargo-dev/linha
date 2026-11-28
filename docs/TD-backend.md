@@ -239,6 +239,28 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F32 — Envios por par — **implementado**
+
+`Send.toPair` escolhe o par do destino largo que recebe o envio. No motor e no render, quando
+o destino tem mais de 2 canais e o par é > 0, o caminho é `ChannelSplitter(2)` do sinal de
+origem → `ChannelMerger(N)` do destino, alimentando só `2·par` e `2·par+1`; o `sendPairOf`
+limita o índice ao último par existente. O seletor aparece na linha do envio quando o destino
+é largo, e o campo persiste no `.linha`.
+
+Medido com um tom de 330 Hz num canal 4.0 alimentado só por envio pré-fader (origem muda):
+
+| `toPair` | canal 1 | canal 2 | canal 3 | canal 4 |
+|---|---|---|---|---|
+| 1 (trás) | 0,0000 RMS | 0,0000 | **0,2826 (330 Hz)** | **0,2826** |
+| 0 (frente) | **0,2826 (330 Hz)** | **0,2826** | 0,0000 | 0,0000 |
+
+Ou seja: o par pedido recebe o sinal, o outro par fica em silêncio absoluto. Na UI, o envio
+Bateria → Baixo 4.0 mostra `frente/trás`; escolhendo trás, o projeto passa a ter
+`{"toPair":1}` e reabrir a sessão devolve o mesmo valor.
+
+Falta: envio de mais de um par de uma vez, envio a partir de um par específico da origem e
+ganho por par.
+
 ### F31 — True peak e LRA — **implementado**
 
 `truePeakDb` interpola 4× com um sinc janelado polifásico (15 taps, comprimento ímpar para a
