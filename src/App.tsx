@@ -7,6 +7,15 @@ import { PianoRoll } from './components/PianoRoll'
 import { Transport } from './components/Transport'
 import { SeparatorSheet, type StemResult } from './components/SeparatorSheet'
 import { emptyProject, findClip, newClip, newTrack, projectDuration, uid, trackHex } from './lib/project'
+
+type MidiInputLike = {
+  name?: string | null
+  onmidimessage: ((e: { data: Uint8Array | null; timeStamp: number }) => void) | null
+}
+type MidiAccessLike = {
+  inputs: Map<string, MidiInputLike>
+  onstatechange: (() => void) | null
+}
 import {
   BACKVOCAL_MODEL,
   DRUMSEP_MODEL,
@@ -37,6 +46,7 @@ import type {
 import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/wav'
 import { measureBuffer, measureRange, renderProject } from './lib/render'
 import { DEFAULT_COMPRESSOR } from './lib/sidechain'
+import { MidiRecorder, type CapturedNote } from './lib/midiRecorder'
 import { exportRangeOf } from './lib/range'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
 import {
@@ -101,6 +111,18 @@ export default function App() {
   const [keymap, setKeymap] = useState<Record<string, string>>(DEFAULT_KEYMAP)
   /** which MIDI clip the piano roll is editing */
   const [midiFor, setMidiFor] = useState<{ trackId: string; clipId: string } | null>(null)
+  /** web MIDI input: connection state, devices and the take being recorded */
+  const [midiIn, setMidiIn] = useState<{ on: boolean; supported: boolean; devices: string[]; error?: string }>({
+    on: false,
+    supported: typeof navigator !== 'undefined' && 'requestMIDIAccess' in navigator,
+    devices: [],
+  })
+  const [midiRecording, setMidiRecording] = useState(false)
+  const [midiQuantize, setMidiQuantize] = useState(true)
+  const midiAccess = useRef<MidiAccessLike | null>(null)
+  const midiTake = useRef<MidiRecorder | null>(null)
+  const midiInRef = useRef(midiIn)
+  midiInRef.current = midiIn
   /** export settings: format, dither and whether the menu is open */
   const [exportOpen, setExportOpen] = useState(false)
   const [wavFormat, setWavFormat] = useState<WavFormat>('24')
@@ -1731,6 +1753,152 @@ export default function App() {
     setMidiFor({ trackId, clipId })
   }, [])
 
+  /* ------------------------------------------------------ MIDI input */
+
+  const onMidiMessage = useCallback(
+    (e: { data: Uint8Array | null; timeStamp: number }) => {
+      const rec = midiTake.current
+      const data = e.data
+      if (!rec || !data || data.length < 2) return
+      const cmd = data[0] & 0xf0
+      if (cmd !== 0x90 && cmd !== 0x80) return
+      const pitch = data[1]
+      const velocity = data[2] ?? 0
+      // web MIDI timestamps share the performance.now() clock; map back to the
+      // audio clock and then to the timeline
+      const ctxAt = engine.ctx.currentTime + (e.timeStamp - performance.now()) / 1000
+      const at = engine.positionAt(ctxAt)
+      if (cmd === 0x90 && velocity > 0) rec.noteOn(pitch, velocity / 127, at)
+      else rec.noteOff(pitch, at)
+    },
+    [engine],
+  )
+
+  const connectMidi = useCallback(async () => {
+    const nav = navigator as Navigator & { requestMIDIAccess?: () => Promise<MidiAccessLike> }
+    if (!nav.requestMIDIAccess) {
+      setMidiIn((s) => ({ ...s, supported: false, error: 'Web MIDI indisponível neste sistema' }))
+      say('Web MIDI indisponível neste sistema.', true)
+      return
+    }
+    try {
+      const access = await nav.requestMIDIAccess()
+      midiAccess.current = access as unknown as MidiAccessLike
+      const names: string[] = []
+      for (const input of access.inputs.values()) {
+        input.onmidimessage = onMidiMessage
+        names.push(input.name || 'entrada MIDI')
+      }
+      access.onstatechange = () => {
+        const list = [...access.inputs.values()]
+        for (const input of list) input.onmidimessage = onMidiMessage
+        setMidiIn((s) => ({ ...s, devices: list.map((i) => i.name || 'entrada MIDI') }))
+      }
+      setMidiIn({ on: true, supported: true, devices: names })
+      say(
+        names.length
+          ? `MIDI conectado: ${names.join(', ')}`
+          : 'MIDI pronto — conecte um controlador e ele aparece aqui.',
+      )
+    } catch (err) {
+      setMidiIn((s) => ({ ...s, error: (err as Error).message }))
+      say(`Não consegui abrir o MIDI: ${(err as Error).message}`, true)
+    }
+  }, [onMidiMessage, say])
+
+  /** Feed the recorder from a synthetic event, the same path a device takes. */
+  const injectMidi = useCallback(
+    (data: number[], atTimeline?: number) => {
+      const rec = midiTake.current
+      if (!rec) return false
+      const at = atTimeline ?? engine.getPosition()
+      const cmd = data[0] & 0xf0
+      const pitch = data[1]
+      const velocity = data[2] ?? 0
+      if (cmd === 0x90 && velocity > 0) rec.noteOn(pitch, velocity / 127, at)
+      else rec.noteOff(pitch, at)
+      return true
+    },
+    [engine],
+  )
+
+  useEffect(() => {
+    if (midiRecording && !playing && !engine.playing) stopMidiRecord()
+    // stopMidiRecord is stable enough: it reads the take from the ref
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [midiRecording, playing])
+
+  const startMidiRecord = useCallback(async () => {
+    const target = midiClip
+    if (!target) {
+      say('Abra um clipe MIDI (N) antes de gravar.', true)
+      return
+    }
+    if (!target.track.armed) {
+      say('Arme o canal (●) para gravar MIDI.', true)
+      return
+    }
+    midiTake.current = new MidiRecorder()
+    if (!engine.playing) await engine.play(engine.getPosition())
+    setPlaying(true)
+    setMidiRecording(true)
+    say('Gravando MIDI — toque e pare para fixar as notas.')
+  }, [engine, midiClip, say])
+
+  const stopMidiRecord = useCallback(() => {
+    const rec = midiTake.current
+    if (!rec) return
+    midiTake.current = null
+    setMidiRecording(false)
+    const captured = rec.finish(engine.getPosition())
+    const target = midiFor
+    if (!target) {
+      say('O clipe alvo fechou durante a gravação.', true)
+      return
+    }
+    if (!captured.length) {
+      say('Nenhuma nota capturada.', true)
+      return
+    }
+    const p0 = projectRef.current
+    const track = p0.tracks.find((t) => t.id === target.trackId)
+    const clip = track?.clips.find((c) => c.id === target.clipId)
+    if (!track || !clip) return
+    const step = snapStepAt(p0, clip.start, snap === 'off' ? 'beat' : snap)
+    let notes: MidiNote[] = captured.map((n: CapturedNote) => ({
+      id: uid('note'),
+      pitch: n.pitch,
+      start: Math.max(0, Math.round((n.start - clip.start) * 1000) / 1000),
+      duration: Math.max(0.02, Math.round(n.duration * 1000) / 1000),
+      velocity: Math.round(n.velocity * 1000) / 1000,
+    }))
+    if (midiQuantize && step > 0) notes = quantizeNotes(notes, step)
+    const lastEnd = notes.reduce((m, n) => Math.max(m, n.start + n.duration), 0)
+    commit((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) =>
+        t.id !== track.id
+          ? t
+          : {
+              ...t,
+              clips: t.clips.map((c) =>
+                c.id !== clip.id
+                  ? c
+                  : {
+                      ...c,
+                      notes: [...(c.notes ?? []), ...notes],
+                      duration: Math.max(c.duration, Math.ceil(lastEnd * 1000) / 1000),
+                    },
+              ),
+            },
+      ),
+    }))
+    say(
+      `${notes.length} nota${notes.length === 1 ? '' : 's'} gravada${notes.length === 1 ? '' : 's'}` +
+        `${midiQuantize ? ` (quantizadas em ${step.toFixed(3)} s)` : ''}.`,
+    )
+  }, [commit, engine, midiFor, midiQuantize, say, snap])
+
   const editMidiNotes = useCallback(
     (trackId: string, clipId: string, fn: (notes: MidiNote[]) => MidiNote[]) => {
       commit((p) => ({
@@ -2020,6 +2188,20 @@ export default function App() {
     },
     [commit],
   )
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as Record<string, unknown>).__midiInput = {
+      connect: () => connectMidi(),
+      inject: (data: number[], at?: number) => injectMidi(data, at),
+      start: () => startMidiRecord(),
+      stop: () => stopMidiRecord(),
+      recording: () => midiRecording,
+      active: () => midiTake.current?.active ?? 0,
+      info: () => midiInRef.current,
+      setQuantize: (v: boolean) => setMidiQuantize(v),
+    }
+  }, [connectMidi, injectMidi, midiIn, midiRecording, startMidiRecord, stopMidiRecord])
 
   useEffect(() => {
     if (!import.meta.env.DEV) return
@@ -2878,6 +3060,12 @@ export default function App() {
           onInstrument={(patch) => setInstrument(midiClip.track.id, patch)}
           onQuantize={quantizeMidi}
           onClose={() => setMidiFor(null)}
+          midi={midiIn}
+          recording={midiRecording}
+          quantizeLive={midiQuantize}
+          onConnectMidi={() => void connectMidi()}
+          onToggleRecord={() => (midiRecording ? stopMidiRecord() : void startMidiRecord())}
+          onQuantizeLive={setMidiQuantize}
         />
       )}
 

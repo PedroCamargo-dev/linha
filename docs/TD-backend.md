@@ -239,6 +239,29 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F24 — Gravação de MIDI por entrada — **implementado**
+
+`navigator.requestMIDIAccess` com a permissão `midi` concedida no processo principal
+(`setPermissionRequestHandler`), handlers em todas as entradas e re-ataque no `statechange`.
+O evento é convertido para a timeline pelo **timeStamp** (mesma origem de `performance.now`)
+via `ctx.currentTime + (e.timeStamp - performance.now())/1000` e `engine.positionAt`, então a
+nota cai onde foi tocada, não onde o handler acordou.
+
+`MidiRecorder` (`src/lib/midiRecorder.ts`, 8 testes) pareia note-on/note-off, re-dispara a
+mesma altura em vez de sobrescrever, fecha o que ficou preso no fim e garante duração mínima.
+O take entra no clipe aberto por um único `commit` (undo desfaz tudo), com quantização opcional
+por `quantizeNotes` na grade do tempo map.
+
+Medido: notas injetadas em 1,0 s e 2,0 s viraram `{p:60,s:1.000,d:0.500,v:0.787}` e
+`{p:64,s:2.000,d:0.250,v:0.630}`; uma nota sem posição explícita foi carimbada em 0,441 s
+(posição do playhead no evento) com duração 0,301 s; `Ctrl+Z` levou o clipe de 3 notas para 0
+e o refazer trouxe de volta; com quantização ligada, 2,03 s virou **1,875 s** (batida de
+0,469 s), e parar pelo `Espaço` fixou o take. Web MIDI lista os dispositivos reais da máquina
+("Midi Through Port-0", "Matribox II PRO MIDI 1") e o botão mostra `MIDI in · 2`.
+
+Falta: monitoração da entrada pelo sintetizador, gravação em loop, captura de CC/pitch bend e
+filtro por canal MIDI (hoje todas as entradas, todos os canais).
+
 ### F23 — Export de trecho e FLAC — **implementado**
 
 `renderProject` aceita `range{from,to}`: o áudio é agendado com `fromPos = from` e

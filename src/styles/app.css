@@ -2553,3 +2553,38 @@
   font-size: 8.5px;
   color: var(--c2);
 }
+
+/* ------------------------------------------------------- midi input strip */
+
+.prmidi {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+}
+.prmidi .btn {
+  height: 22px;
+  font-size: 9px;
+}
+.prmidi .btn.on {
+  color: var(--c3);
+  border-color: var(--c3);
+}
+.prq {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+  cursor: pointer;
+}
+.prq input {
+  accent-color: var(--c2);
+}
+.prerr {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8px;
+  color: var(--danger);
+  max-width: 160px;
+}

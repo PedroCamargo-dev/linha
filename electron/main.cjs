@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs/promises')
 const fsSync = require('node:fs')
@@ -497,6 +497,16 @@ ipcMain.handle('session:open', async (_e, opts = {}) => {
 ipcMain.handle('audio:stretch', (_e, payload) => audiofx.stretch(payload))
 ipcMain.handle('audio:transform', (_e, payload) => audiofx.transform(payload))
 ipcMain.handle('audio:encode', (_e, payload) => audiofx.encode(payload))
+
+/* Web MIDI asks for the "midi" permission; a DAW should grant it and let the
+   controller connect without a prompt nobody can answer. */
+app.whenReady().then(() => {
+  const ses = session.defaultSession
+  ses.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(permission === 'midi' || permission === 'midiSysex' || permission === 'media')
+  })
+  ses.setPermissionCheckHandler((_wc, permission) => permission === 'midi' || permission === 'midiSysex')
+})
 
 ipcMain.handle('audio:export', async (_e, { bytes, name, path: target, ext = 'wav' }) => {
   let filePath = target || null

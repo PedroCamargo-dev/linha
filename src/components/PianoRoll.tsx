@@ -20,6 +20,12 @@ type Props = {
   onInstrument: (patch: Partial<Instrument>) => void
   onQuantize: (ends: boolean) => void
   onClose: () => void
+  midi: { on: boolean; supported: boolean; devices: string[]; error?: string }
+  recording: boolean
+  quantizeLive: boolean
+  onConnectMidi: () => void
+  onToggleRecord: () => void
+  onQuantizeLive: (value: boolean) => void
 }
 
 type Drag = {
@@ -46,6 +52,12 @@ export function PianoRoll({
   onInstrument,
   onQuantize,
   onClose,
+  midi,
+  recording,
+  quantizeLive,
+  onConnectMidi,
+  onToggleRecord,
+  onQuantizeLive,
 }: Props) {
   const gridRef = useRef<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -261,6 +273,33 @@ export function PianoRoll({
             aria-label="Corte do filtro em Hz"
           />
         </label>
+
+        <div className="prmidi">
+          <button
+            className={`btn ghost${midi.on ? ' on' : ''}`}
+            onClick={onConnectMidi}
+            title="Entrada MIDI (Web MIDI)"
+          >
+            MIDI in{midi.on ? ` · ${midi.devices.length}` : ''}
+          </button>
+          <button
+            className={`btn ${recording ? 'primary' : 'ghost'}`}
+            onClick={onToggleRecord}
+            disabled={!midi.on}
+            title="Gravar notas da entrada MIDI no clipe aberto (o canal precisa estar armado)"
+          >
+            {recording ? '■ parar' : '● gravar'}
+          </button>
+          <label className="prq">
+            <input
+              type="checkbox"
+              checked={quantizeLive}
+              onChange={(e) => onQuantizeLive(e.target.checked)}
+            />
+            quantizar
+          </label>
+          {midi.error && <span className="prerr">{midi.error}</span>}
+        </div>
 
         <div className="pracoes">
           <button className="btn ghost" onClick={() => onQuantize(false)} title="Encaixar o início das notas na grade">

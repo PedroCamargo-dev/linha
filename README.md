@@ -188,8 +188,20 @@ Cada canal tem um sintetizador simples (triângulo/serra/quadrada/seno) com cort
 As notas são agendadas pelo mesmo lookahead do áudio, então loop, punch e automação valem
 igual. Duplo clique num clipe MIDI reabre o piano roll; `Esc` fecha.
 
-Limites honestos: não grava MIDI de teclado externo — e o instrumento é um oscilador por
-nota, não um sampler.
+### Gravar MIDI de um controlador
+
+No cabeçalho do piano roll: **MIDI in** abre o Web MIDI e lista os dispositivos (a permissão é
+concedida pelo app), **● gravar** começa a capturar e **quantizar** encaixa as notas na parada.
+
+- o canal precisa estar **armado** (● no strip) e um clipe MIDI aberto
+- cada nota é posicionada pelo carimbo de tempo do evento convertido para a timeline, não
+  pelo momento em que o handler rodou
+- parar pelo botão, pelo `Espaço` ou pelo fim do transporte fixa o take; tudo entra num
+  único `commit`, então `Ctrl+Z` desfaz a gravação inteira
+- sem quantizar, o take fica exatamente onde você tocou
+
+Limites honestos: o instrumento é um oscilador por nota, não um sampler; não há monitoração
+da entrada MIDI pelo sintetizador, nem gravação em loop.
 
 ## Atalhos
 
