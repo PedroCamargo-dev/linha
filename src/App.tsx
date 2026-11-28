@@ -78,6 +78,7 @@ export default function App() {
   const [autoTrack, setAutoTrack] = useState<string | null>(null)
   const [autoParam, setAutoParam] = useState<'volume' | 'pan'>('volume')
   const punchTimer = useRef<number | null>(null)
+  const loopRecord = useRef(false)
   const toggleRecordRef = useRef<(() => void) | null>(null)
   const [installLog, setInstallLog] = useState('')
 
@@ -643,6 +644,50 @@ export default function App() {
           dur += start
           start = 0
         }
+        const loop = projectRef.current.loop
+        const takeName =
+          projectRef.current.tracks.find((t) => t.id === job.trackId)?.name ?? 'take'
+        if (loopRecord.current && loop.enabled && loop.end > loop.start) {
+          const len = loop.end - loop.start
+          const firstOffset = loop.start - landing
+          const clipList: Clip[] = []
+          let index = 0
+          for (;;) {
+            const offset = firstOffset + index * len
+            if (offset >= buffer.duration - 0.03) break
+            const from = Math.max(0, offset)
+            const duration = Math.min(len, buffer.duration - from)
+            if (duration < 0.05) break
+            clipList.push({
+              ...newClip(bufferId, takeName, loop.start, duration, 0),
+              offset: from,
+            })
+            index += 1
+            if (index > 64) break
+          }
+          if (!clipList.length) {
+            say('Nenhuma passada completa entrou no loop.', true)
+            return
+          }
+          commit((p) => ({
+            ...p,
+            tracks: p.tracks.map((t) => {
+              if (t.id !== job.trackId) return t
+              const base = t.clips.length
+              return {
+                ...t,
+                clips: [
+                  ...t.clips,
+                  ...clipList.map((c, i) => ({ ...c, take: base + i + 1 })),
+                ],
+              }
+            }),
+          }))
+          loopRecord.current = false
+          say(`${clipList.length} takes no loop, empilhados em ${loop.start.toFixed(2)} s.`)
+          return
+        }
+
         const punchNow = projectRef.current.punch
         ;(window as unknown as Record<string, unknown>).__take = {
           landing: Math.round(landing * 1000) / 1000,
@@ -695,13 +740,23 @@ export default function App() {
       return
     }
     try {
+      const loopNow = projectRef.current.loop
+      loopRecord.current = !!(loopNow.enabled && loopNow.end > loopNow.start)
       if (!engine.playing) {
-        const punch = projectRef.current.punch
-        if (punch.enabled && punch.out > punch.in) {
-          const at = engine.getPosition()
-          if (at < punch.in - 0.001 || at >= punch.out) engine.setPosition(punch.in)
+        if (loopRecord.current) {
+          engine.setPosition(loopNow.start)
+        } else {
+          const punch = projectRef.current.punch
+          if (punch.enabled && punch.out > punch.in) {
+            const at = engine.getPosition()
+            if (at < punch.in - 0.001 || at >= punch.out) engine.setPosition(punch.in)
+          }
         }
-        say(`Contando ${project.beatsPerBar} tempos…`)
+        say(
+          loopRecord.current
+            ? `Gravando no loop ${loopNow.start.toFixed(1)}–${loopNow.end.toFixed(1)} — cada passada é um take.`
+            : `Contando ${project.beatsPerBar} tempos…`,
+        )
         await engine.countIn(project.beatsPerBar)
       }
       const capture = await engine.startCapture(armed.inputId || deviceId || undefined)
@@ -716,7 +771,7 @@ export default function App() {
 
       const punch = projectRef.current.punch
       if (punchTimer.current) window.clearTimeout(punchTimer.current)
-      if (punch.enabled && punch.out > punch.in) {
+      if (!loopRecord.current && punch.enabled && punch.out > punch.in) {
         const remaining = Math.max(120, (punch.out - engine.getPosition()) * 1000)
         punchTimer.current = window.setTimeout(() => {
           punchTimer.current = null
@@ -726,7 +781,7 @@ export default function App() {
     } catch (err) {
       say(`Sem entrada de áudio: ${(err as Error).message}`, true)
     }
-  }, [deviceId, engine, inputOffset, project.beatsPerBar, project.tracks, refreshInputs, say])
+  }, [commit, deviceId, engine, inputOffset, project.beatsPerBar, project.tracks, refreshInputs, say])
 
   /* ---------------------------------------------------------- input monitor */
 
@@ -1169,6 +1224,8 @@ export default function App() {
         project: () => projectRef.current,
         level: (id: string) => engine.trackLevel(id),
         params: (id: string) => engine.debugParams(id),
+        setLoopRange: (a: number, b: number) =>
+          commit((p) => ({ ...p, loop: { enabled: true, start: a, end: b } })),
         recState: () => ({
           job: !!recJob.current,
           timer: punchTimer.current,

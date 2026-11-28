@@ -239,6 +239,17 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F12 — Loop recording — **implementado (take por passada)**
+
+Com `loop.enabled`, gravar entra em modo loop: o transporte começa no `loop.start`, a
+captura é contínua e, ao parar, o buffer é fatiado em trechos do tamanho do loop. Cada
+trecho vira um clipe com `start = loop.start` e offset próprio, e a numeração de take
+continua a da faixa. Medido: loop 1–3 s, 9 s de gravação → **5 takes em 1.00 s** (4
+completos de 2 s e o último parcial de 0.21 s).
+
+Falta: mostrar cada take conforme a passada termina (hoje aparecem juntos ao parar) e
+contagem regressiva de passada.
+
 ### F11 — Punch in/out — **implementado**
 
 `Project.punch{enabled,in,out}`. Gravar com punch ligado reposiciona o transporte no `in`,
