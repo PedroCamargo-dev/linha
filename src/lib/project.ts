@@ -40,6 +40,7 @@ export function emptyProject(): Project {
     groups: [],
     markers: [],
     loop: { enabled: false, start: 0, end: 8 },
+    punch: { enabled: false, in: 0, out: 4 },
     duration: 0,
   }
 }

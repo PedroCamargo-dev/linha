@@ -91,7 +91,7 @@ class LinhaCapture extends AudioWorkletProcessor {
         this.on = true
         this.batch = new Float32Array(8192)
         this.fill = 0
-        this.port.postMessage({ t: 'start', frame: currentFrame })
+        this.port.postMessage({ t: 'start', frame: currentFrame, time: currentTime })
       } else if (e.data === 'stop') {
         this.flush()
         this.on = false
@@ -343,6 +343,15 @@ export class Engine {
         this.sendNodes.set(key, node)
       }
       node.gain.gain.setTargetAtTime(s.gain, now, 0.01)
+    }
+  }
+
+  debugTransport() {
+    return {
+      playing: this.playing,
+      startPos: this.startPos,
+      startCtxTime: this.startCtxTime,
+      now: this.ctx.currentTime,
     }
   }
 
@@ -744,6 +753,7 @@ export class Engine {
 
     const chunks: Float32Array[] = []
     let startFrame = 0
+    let startTime = 0
     let finished = false
     let resolveDone: (() => void) | null = null
     const done = new Promise<void>((res) => {
@@ -752,7 +762,10 @@ export class Engine {
 
     node.port.onmessage = (e) => {
       const m = e.data
-      if (m.t === 'start') startFrame = m.frame
+      if (m.t === 'start') {
+        startFrame = m.frame
+        if (typeof m.time === 'number' && m.time > 0) startTime = m.time
+      }
       else if (m.t === 'chunk') chunks.push(m.data)
       else if (m.t === 'done') {
         finished = true
@@ -808,7 +821,15 @@ export class Engine {
             dst.set(c, offset)
             offset += c.length
           }
-          return { buffer, startCtxTime: startFrame / this.ctx.sampleRate }
+          // currentFrame has been unreliable in this Chromium; currentTime is the
+        // same instant in seconds, and the buffer length is the last resort
+        const derived =
+          startTime > 0
+            ? startTime
+            : startFrame > 0
+              ? startFrame / this.ctx.sampleRate
+              : this.ctx.currentTime - buffer.duration
+        return { buffer, startCtxTime: derived }
         } finally {
           release()
         }

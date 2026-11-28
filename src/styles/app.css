@@ -1943,3 +1943,50 @@
   margin-left: auto;
   height: 22px;
 }
+
+/* punch region: sits at the bottom of the ruler, under the loop band */
+.punchband {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 7px;
+  background: color-mix(in srgb, var(--c1) 18%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--c1) 55%, transparent);
+  z-index: 3;
+}
+.punchband.on {
+  background: color-mix(in srgb, var(--c1) 42%, transparent);
+  border-top-color: var(--c1);
+}
+.punchband b {
+  position: absolute;
+  bottom: 8px;
+  left: 3px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 7.5px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  color: var(--c1);
+  white-space: nowrap;
+}
+.punchhandle {
+  position: absolute;
+  top: -3px;
+  width: 6px;
+  height: 13px;
+  background: var(--c1);
+  opacity: 0.55;
+  cursor: ew-resize;
+}
+.punchhandle:hover {
+  opacity: 1;
+}
+.punchhandle.l {
+  left: -3px;
+}
+.punchhandle.r {
+  right: -3px;
+}
+.edithint {
+  flex-wrap: wrap;
+}

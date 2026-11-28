@@ -36,6 +36,8 @@ type Props = {
   onAutoMove: (trackId: string, pointId: string, time: number, value: number) => void
   onAutoRemove: (trackId: string, pointId: string) => void
   onAutomationToggle: (trackId: string) => void
+  onPunch: (patch: Partial<Project['punch']>) => void
+  onPunchToggle: () => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
   onSelectClip: (id: string | null, additive?: boolean) => void
   onRetrackClip: (clipId: string, toTrackId: string) => void
@@ -87,6 +89,8 @@ export function Timeline(props: Props) {
     onAutoMove,
     onAutoRemove,
     onAutomationToggle,
+    onPunch,
+    onPunchToggle,
     onMoveClip,
     onSelectClip,
     onRetrackClip,
@@ -244,6 +248,53 @@ export function Timeline(props: Props) {
                 <span>{l.bar}</span>
               </div>
             ))}
+            {project.punch.out > project.punch.in && (
+              <div
+                className={`punchband${project.punch.enabled ? ' on' : ''}`}
+                style={{
+                  left: project.punch.in * pps,
+                  width: Math.max(2, (project.punch.out - project.punch.in) * pps),
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <span
+                  className="punchhandle l"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    const rect = (e.currentTarget as HTMLElement).closest('.ruler')?.getBoundingClientRect()
+                    if (!rect) return
+                    const move = (ev: PointerEvent) =>
+                      onPunch({ in: Math.max(0, Math.min((ev.clientX - rect.left) / pps, project.punch.out - 0.1)) })
+                    const up = () => {
+                      window.removeEventListener('pointermove', move)
+                      window.removeEventListener('pointerup', up)
+                    }
+                    window.addEventListener('pointermove', move)
+                    window.addEventListener('pointerup', up)
+                  }}
+                />
+                <span
+                  className="punchhandle r"
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    const rect = (e.currentTarget as HTMLElement).closest('.ruler')?.getBoundingClientRect()
+                    if (!rect) return
+                    const move = (ev: PointerEvent) =>
+                      onPunch({ out: Math.max((ev.clientX - rect.left) / pps, project.punch.in + 0.1) })
+                    const up = () => {
+                      window.removeEventListener('pointermove', move)
+                      window.removeEventListener('pointerup', up)
+                    }
+                    window.addEventListener('pointermove', move)
+                    window.addEventListener('pointerup', up)
+                  }}
+                />
+                <b>
+                  PUNCH {project.punch.in.toFixed(1)}–{project.punch.out.toFixed(1)}
+                </b>
+              </div>
+            )}
+
             {project.loop.enabled && project.loop.end > project.loop.start && (
               <div
                 className="loopband"
@@ -420,6 +471,13 @@ export function Timeline(props: Props) {
               </label>
               <button onClick={() => onMarkerAdd(0)} title="Marcador no playhead (M)">
                 marcador <b>M</b>
+              </button>
+              <button
+                onClick={onPunchToggle}
+                title="Ligar/desligar o punch (P) · [ marca in, ] marca out"
+                style={{ color: project.punch.enabled ? 'var(--c1)' : undefined }}
+              >
+                punch <b>P</b>
               </button>
               <button onClick={onUndo} disabled={!canUndo} title="Desfazer (Ctrl+Z)">
                 desfazer <b>⌃Z</b>

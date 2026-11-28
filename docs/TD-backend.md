@@ -239,6 +239,16 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F11 — Punch in/out — **implementado**
+
+`Project.punch{enabled,in,out}`. Gravar com punch ligado reposiciona o transporte no `in`,
+agenda a parada no `out` e corta o take na janela (o offset do buffer é ajustado para o
+trecho que começa no `in`). O binário `currentFrame` do AudioWorklet vinha 0 nesta build;
+a marcação de tempo passou a usar `currentTime`, com o tamanho do buffer como último
+recurso — foi o que fez o take cair no lugar certo.
+
+Falta: loop recording (vários takes por passada) e punch por seleção de vários trechos.
+
 ### F10 — Automação — **implementado (volume e pan)**
 
 `Track.automation[{param, points[{time,value,curve}]}]`. O motor separou o mudo num nó

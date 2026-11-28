@@ -77,6 +77,8 @@ export default function App() {
   const [sendsFor, setSendsFor] = useState<string | null>(null)
   const [autoTrack, setAutoTrack] = useState<string | null>(null)
   const [autoParam, setAutoParam] = useState<'volume' | 'pan'>('volume')
+  const punchTimer = useRef<number | null>(null)
+  const toggleRecordRef = useRef<(() => void) | null>(null)
   const [installLog, setInstallLog] = useState('')
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -619,6 +621,10 @@ export default function App() {
   const toggleRecord = useCallback(async () => {
     // ---- stop: the raw PCM take becomes a clip, compensated by the measured latency
     if (recJob.current) {
+      if (punchTimer.current) {
+        window.clearTimeout(punchTimer.current)
+        punchTimer.current = null
+      }
       const job = recJob.current
       recJob.current = null
       setRecordingTrack(null)
@@ -636,6 +642,29 @@ export default function App() {
           clipOffset = -start
           dur += start
           start = 0
+        }
+        const punchNow = projectRef.current.punch
+        ;(window as unknown as Record<string, unknown>).__take = {
+          landing: Math.round(landing * 1000) / 1000,
+          start: Math.round(start * 1000) / 1000,
+          dur: Math.round(dur * 1000) / 1000,
+          offset: Math.round(clipOffset * 1000) / 1000,
+          punch: punchNow,
+          transport: engine.debugTransport(),
+          captureStart: Math.round(startCtxTime * 1000) / 1000,
+        }
+        if (punchNow.enabled && punchNow.out > punchNow.in) {
+          const takeEnd = start + dur
+          const from = Math.max(start, punchNow.in)
+          const to = Math.min(takeEnd, punchNow.out)
+          if (to - from < 0.03) {
+            say('Take caiu fora da janela de punch — descartado.', true)
+            return
+          }
+          // the head that falls before the punch point is discarded, not moved
+          clipOffset += from - start
+          dur = to - from
+          start = from
         }
         if (dur <= 0.05) {
           say('O take saiu vazio — confira se a entrada escolhida tem sinal.', true)
@@ -667,6 +696,11 @@ export default function App() {
     }
     try {
       if (!engine.playing) {
+        const punch = projectRef.current.punch
+        if (punch.enabled && punch.out > punch.in) {
+          const at = engine.getPosition()
+          if (at < punch.in - 0.001 || at >= punch.out) engine.setPosition(punch.in)
+        }
         say(`Contando ${project.beatsPerBar} tempos…`)
         await engine.countIn(project.beatsPerBar)
       }
@@ -679,6 +713,16 @@ export default function App() {
       }
       recJob.current = { capture, trackId: armed.id }
       setRecordingTrack(armed.id)
+
+      const punch = projectRef.current.punch
+      if (punchTimer.current) window.clearTimeout(punchTimer.current)
+      if (punch.enabled && punch.out > punch.in) {
+        const remaining = Math.max(120, (punch.out - engine.getPosition()) * 1000)
+        punchTimer.current = window.setTimeout(() => {
+          punchTimer.current = null
+          toggleRecordRef.current?.()
+        }, remaining)
+      }
     } catch (err) {
       say(`Sem entrada de áudio: ${(err as Error).message}`, true)
     }
@@ -702,6 +746,8 @@ export default function App() {
     engine.setInputMonitoring(monitoring)
     return () => engine.setInputMonitoring(false)
   }, [engine, monitoring])
+
+  toggleRecordRef.current = () => void toggleRecord()
 
   /* ---------------------------------------------------------------- speed */
 
@@ -936,6 +982,7 @@ export default function App() {
       bpm: project.bpm,
       beatsPerBar: project.beatsPerBar,
       loop: project.loop,
+      punch: project.punch,
       groups: project.groups,
       markers: project.markers,
       inputOffset,
@@ -971,6 +1018,7 @@ export default function App() {
         bpm: project.bpm,
         beatsPerBar: project.beatsPerBar,
         loop: project.loop,
+        punch: project.punch,
         groups: project.groups,
         markers: project.markers,
         inputOffset,
@@ -1045,6 +1093,7 @@ export default function App() {
         bpm: res.session.bpm,
         beatsPerBar: res.session.beatsPerBar,
         loop: res.session.loop,
+        punch: res.session.punch ?? { enabled: false, in: 0, out: 4 },
         tracks,
         groups: res.session.groups ?? [],
         markers: res.session.markers ?? [],
@@ -1120,6 +1169,13 @@ export default function App() {
         project: () => projectRef.current,
         level: (id: string) => engine.trackLevel(id),
         params: (id: string) => engine.debugParams(id),
+        recState: () => ({
+          job: !!recJob.current,
+          timer: punchTimer.current,
+          punch: projectRef.current.punch,
+          pos: engine.getPosition(),
+          playing: engine.playing,
+        }),
         setAutomation: (trackId: string, param: 'volume' | 'pan', points: Array<{ time: number; value: number }>) =>
           commit((p) => ({
             ...p,
@@ -1242,6 +1298,33 @@ export default function App() {
     },
     [commit],
   )
+
+  /* ---------------------------------------------------------------- punch */
+
+  const patchPunch = useCallback(
+    (patch: Partial<Project['punch']>) => {
+      commit((p) => ({ ...p, punch: { ...p.punch, ...patch } }))
+    },
+    [commit],
+  )
+
+  const setPunchIn = useCallback(() => {
+    const at = engine.getPosition()
+    commit((p) => ({
+      ...p,
+      punch: { ...p.punch, in: at, out: Math.max(p.punch.out, at + 0.5) },
+    }))
+    say(`Punch in em ${at.toFixed(2)} s`)
+  }, [commit, engine, say])
+
+  const setPunchOut = useCallback(() => {
+    const at = engine.getPosition()
+    commit((p) => ({
+      ...p,
+      punch: { ...p.punch, out: at, in: Math.min(p.punch.in, at - 0.5) },
+    }))
+    say(`Punch out em ${at.toFixed(2)} s`)
+  }, [commit, engine, say])
 
   /* ----------------------------------------------------------- automation */
 
@@ -1642,6 +1725,18 @@ export default function App() {
           e.preventDefault()
           addMarker()
           break
+        case 'KeyP':
+          e.preventDefault()
+          patchPunch({ enabled: !projectRef.current.punch.enabled })
+          break
+        case 'BracketLeft':
+          e.preventDefault()
+          setPunchIn()
+          break
+        case 'BracketRight':
+          e.preventDefault()
+          setPunchOut()
+          break
         case 'Home':
           stopAll()
           break
@@ -1670,10 +1765,13 @@ export default function App() {
     duplicateTrack,
     engine,
     openSession,
+    patchPunch,
     redo,
     saveSession,
     splitAtPlayhead,
     stopAll,
+    setPunchIn,
+    setPunchOut,
     togglePlay,
     toggleRecord,
     undo,
@@ -1819,6 +1917,8 @@ export default function App() {
           onAutoMove={moveAutoPoint}
           onAutoRemove={removeAutoPoint}
           onAutomationToggle={(id) => setAutoTrack((prev) => (prev === id ? null : id))}
+          onPunch={patchPunch}
+          onPunchToggle={() => patchPunch({ enabled: !project.punch.enabled })}
           onMoveClip={moveClip}
           onSelectClip={selectClip}
           onRetrackClip={retrackClip}

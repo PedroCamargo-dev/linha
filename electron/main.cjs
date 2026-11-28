@@ -134,6 +134,7 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
     bpm: payload.bpm,
     beatsPerBar: payload.beatsPerBar,
     loop: payload.loop,
+    punch: payload.punch || { enabled: false, in: 0, out: 4 },
     groups: payload.groups || [],
     markers: payload.markers || [],
     savedAt: new Date().toISOString(),

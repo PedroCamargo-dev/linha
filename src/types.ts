@@ -91,6 +91,8 @@ export type Project = {
   groups: Group[]
   markers: Marker[]
   loop: { enabled: boolean; start: number; end: number }
+  /** explicit record window: playback starts here and the take is cut to it */
+  punch: { enabled: boolean; in: number; out: number }
   duration: number
 }
 
@@ -119,6 +121,7 @@ export type SessionPayload = {
   bpm: number
   beatsPerBar: number
   loop: { enabled: boolean; start: number; end: number }
+  punch: { enabled: boolean; in: number; out: number }
   groups: Group[]
   markers: Marker[]
   inputOffset: number
@@ -136,6 +139,7 @@ export type SessionFile = {
     bpm: number
     beatsPerBar: number
     loop: { enabled: boolean; start: number; end: number }
+    punch?: { enabled: boolean; in: number; out: number }
     groups?: Group[]
     markers?: Marker[]
     inputOffset?: number
