@@ -1737,3 +1737,38 @@
 .pcdel:hover {
   color: var(--danger);
 }
+
+/* recovery offer on the empty state */
+.recover {
+  border: 1px solid var(--line-3);
+  background: rgba(232, 229, 217, 0.04);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 520px;
+}
+.recover > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.recover b {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--chalk);
+}
+.recover em {
+  font-style: normal;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  color: var(--chalk-3);
+  letter-spacing: 0.04em;
+}
+.recover .recbtns {
+  flex-direction: row;
+  gap: 8px;
+  flex: none;
+}

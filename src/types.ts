@@ -156,6 +156,15 @@ declare global {
         opts?: { path?: string },
       ) => Promise<{ path: string; files: number } | null>
       openSession: (opts?: { path?: string }) => Promise<SessionFile | null>
+      recovery: {
+        save: (
+          payload: SessionPayload,
+          opts?: { sourcePath?: string },
+        ) => Promise<{ ok: boolean; at?: number; mode?: string; files?: number; error?: string }>
+        check: () => Promise<{ name: string; tracks: number; savedAt: number } | null>
+        load: () => Promise<SessionFile | null>
+        clear: () => Promise<{ ok: boolean }>
+      }
       audio: {
         stretch: (opts: { data: Uint8Array; factor: number }) => Promise<
           { ok: true; bytes: Uint8Array; factor: number; cached: boolean } | { ok: false; error: string }

@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('linha', {
   readFile: (p) => ipcRenderer.invoke('fs:read', p),
   appInfo: () => ipcRenderer.invoke('app:info'),
   saveSession: (payload, opts) => ipcRenderer.invoke('session:save', payload, opts),
+  recovery: {
+    save: (payload, opts) => ipcRenderer.invoke('recovery:save', payload, opts),
+    check: () => ipcRenderer.invoke('recovery:check'),
+    load: () => ipcRenderer.invoke('recovery:load'),
+    clear: () => ipcRenderer.invoke('recovery:clear'),
+  },
   openSession: (opts) => ipcRenderer.invoke('session:open', opts),
 
   audio: {

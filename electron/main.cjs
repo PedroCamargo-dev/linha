@@ -163,9 +163,143 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
     })),
   }
 
-  await fs.writeFile(res.filePath, JSON.stringify(session, null, 2), 'utf8')
+  // atomic: tmp -> fsync -> rename, with the previous file kept as .bak
+  const tmp = `${res.filePath}.tmp`
+  const handle = await fs.open(tmp, 'w')
+  try {
+    await handle.writeFile(JSON.stringify(session, null, 2), 'utf8')
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  try {
+    await fs.copyFile(res.filePath, `${res.filePath}.bak`)
+  } catch {
+    /* first save: nothing to back up */
+  }
+  await fs.rename(tmp, res.filePath)
+  await clearRecovery()
   return { path: res.filePath, files: written.size }
 })
+
+/* -------------------------------------------------------------- recovery
+ *
+ * Autosave never touches the user's file: it writes a hidden copy under
+ * userData. If the app dies, the next start offers it back.
+ */
+
+function recoveryDir() {
+  return path.join(app.getPath('userData'), 'recovery')
+}
+
+async function clearRecovery() {
+  await fs.rm(recoveryDir(), { recursive: true, force: true })
+}
+
+async function writeSessionFiles(dir, audioDir, session, audio) {
+  await fs.mkdir(audioDir, { recursive: true })
+  const map = new Map()
+  let count = 0
+  for (const item of audio || []) {
+    if (map.has(item.key)) continue
+    const hash = crypto.createHash('sha1').update(Buffer.from(item.bytes)).digest('hex').slice(0, 16)
+    const file = `${hash}.wav`
+    const target = path.join(audioDir, file)
+    try {
+      await fs.access(target)
+    } catch {
+      await fs.writeFile(target, Buffer.from(item.bytes))
+      count += 1
+    }
+    map.set(item.key, file)
+  }
+  const doc = {
+    ...session,
+    tracks: (session.tracks || []).map((t) => ({
+      ...t,
+      clips: (t.clips || []).map((c) => ({
+        ...c,
+        file: c.buffer ? `./${path.basename(audioDir)}/${map.get(c.buffer) || ''}` : null,
+      })),
+    })),
+  }
+  await fs.writeFile(path.join(dir, 'session.json'), JSON.stringify(doc, null, 2), 'utf8')
+  return count
+}
+
+/**
+ * Never duplicate audio. If the session already lives on disk, the recovery
+ * copy is just a pointer to that same file; only an unsaved session gets its
+ * own audio, and then files are content-addressed so they are written once.
+ */
+ipcMain.handle('recovery:save', async (_e, payload, opts = {}) => {
+  const dir = recoveryDir()
+  try {
+    await fs.mkdir(dir, { recursive: true })
+
+    if (opts.sourcePath) {
+      const raw = await fs.readFile(opts.sourcePath, 'utf8')
+      const doc = JSON.parse(raw)
+      const base = path.dirname(opts.sourcePath)
+      // absolute paths: the recovery file lives elsewhere, and this keeps the
+      // audio where it already is instead of copying it
+      doc.tracks = (doc.tracks || []).map((t) => ({
+        ...t,
+        clips: (t.clips || []).map((c) => ({
+          ...c,
+          file: c.file ? path.resolve(base, c.file) : null,
+        })),
+      }))
+      doc.recoveredFrom = opts.sourcePath
+      await fs.writeFile(path.join(dir, 'session.json'), JSON.stringify(doc), 'utf8')
+      return { ok: true, at: Date.now(), mode: 'reference' }
+    }
+
+    // unsaved session: keep the audio, but never rewrite what is already there
+    const written = await writeSessionFiles(dir, path.join(dir, 'audio'), payload, payload.audio)
+    return { ok: true, at: Date.now(), mode: 'copy', files: written }
+  } catch (err) {
+    return { ok: false, error: String(err.message) }
+  }
+})
+
+ipcMain.handle('recovery:check', async () => {
+  try {
+    const raw = await fs.readFile(path.join(recoveryDir(), 'session.json'), 'utf8')
+    const session = JSON.parse(raw)
+    const stat = await fs.stat(path.join(recoveryDir(), 'session.json'))
+    return {
+      name: session.name,
+      tracks: (session.tracks || []).length,
+      savedAt: stat.mtimeMs,
+    }
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('recovery:load', async () => {
+  const dir = recoveryDir()
+  const raw = await fs.readFile(path.join(dir, 'session.json'), 'utf8')
+  const session = JSON.parse(raw)
+  const base = session.baseDir || dir
+  const seen = new Map()
+  for (const t of session.tracks || []) {
+    for (const c of t.clips || []) {
+      if (!c.file || seen.has(c.file)) continue
+      const abs = path.resolve(base, c.file)
+      try {
+        const buf = await fs.readFile(abs)
+        seen.set(c.file, { rel: c.file, path: abs, data: new Uint8Array(buf) })
+      } catch {
+        seen.set(c.file, { rel: c.file, path: abs, missing: true })
+      }
+    }
+  }
+  return { path: path.join(dir, 'session.json'), dir, session, files: [...seen.values()] }
+})
+
+ipcMain.handle('recovery:clear', () => clearRecovery().then(() => ({ ok: true })))
 
 ipcMain.handle('session:open', async (_e, opts = {}) => {
   let filePath = opts.path || null

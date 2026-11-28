@@ -60,6 +60,8 @@ export default function App() {
   const [pending, setPending] = useState<Array<{ stem: string; name: string; data: Uint8Array }> | null>(null)
   const [cacheMb, setCacheMb] = useState(0)
   const [installing, setInstalling] = useState(false)
+  const [recoverable, setRecoverable] = useState<{ name: string; tracks: number; savedAt: number } | null>(null)
+  const [recovering, setRecovering] = useState(false)
   const [installLog, setInstallLog] = useState('')
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -77,6 +79,7 @@ export default function App() {
   const [stretching, setStretching] = useState(false)
   const [monitoring, setMonitoring] = useState(false)
   const [snap, setSnap] = useState<SnapMode>('beat')
+  const encoded = useRef(new Map<string, Uint8Array>())
   const baseBuffers = useRef(new Map<string, AudioBuffer>())
   const stretchCache = useRef(new Map<string, string>())
   const [dirty, setDirty] = useState(false)
@@ -247,6 +250,7 @@ export default function App() {
 
   const ingest = useCallback(
     async (items: Array<{ name: string; data: ArrayBuffer; path?: string }>) => {
+      await engine.resume()
       const created: Track[] = []
       for (const item of items) {
         try {
@@ -895,6 +899,39 @@ export default function App() {
 
   /* --------------------------------------------------------------- session */
 
+  const buildPayload = useCallback((): SessionPayload => {
+    const audio: Array<{ key: string; bytes: Uint8Array }> = []
+    const seen = new Set<string>()
+    for (const t of project.tracks) {
+      for (const c of t.clips) {
+        if (seen.has(c.bufferId)) continue
+        seen.add(c.bufferId)
+        const buf = engine.getBuffer(c.bufferId)
+        if (!buf) continue
+        let bytes = encoded.current.get(c.bufferId)
+        if (!bytes) {
+          bytes = encodeWav(buf)
+          encoded.current.set(c.bufferId, bytes)
+        }
+        audio.push({ key: c.bufferId, bytes })
+      }
+    }
+    return {
+      name: project.name,
+      bpm: project.bpm,
+      beatsPerBar: project.beatsPerBar,
+      loop: project.loop,
+      groups: project.groups,
+      markers: project.markers,
+      inputOffset,
+      audio,
+      tracks: project.tracks.map((t) => ({
+        ...t,
+        clips: t.clips.map((c) => ({ ...c, buffer: c.bufferId })),
+      })),
+    }
+  }, [engine, inputOffset, project])
+
   const saveSession = useCallback(
     async (saveAs = false, overridePath?: string, quiet = false) => {
     if (!window.linha) {
@@ -943,14 +980,13 @@ export default function App() {
         setSaving(false)
       }
     },
-    [engine, inputOffset, project, say, saving, sessionPath],
+    [buildPayload, say, saving, sessionPath],
   )
 
-  const openSession = useCallback(async (overridePath?: string) => {
-    if (!window.linha) return
-    const res = await window.linha.openSession(overridePath ? { path: overridePath } : undefined)
-    if (!res) return
+  const applySessionFile = useCallback(
+    async (res: NonNullable<Awaited<ReturnType<NonNullable<typeof window.linha>['openSession']>>>) => {
     try {
+      await engine.resume()
       const bufferFor = new Map<string, string>()
       const pathFor = new Map<string, string>()
       for (const f of res.files) {
@@ -1009,10 +1045,49 @@ export default function App() {
       setDirty(false)
       setSessionPath(res.path)
       say(`${tracks.length} canais carregados de ${res.path.split('/').pop()}`)
+      return true
     } catch (err) {
       say(`Sessão corrompida: ${(err as Error).message}`, true)
+      return false
     }
-  }, [engine, say])
+    },
+    [engine, say],
+  )
+
+  const openSession = useCallback(
+    async (overridePath?: string) => {
+      if (!window.linha) return
+      const res = await window.linha.openSession(overridePath ? { path: overridePath } : undefined)
+      if (res) await applySessionFile(res)
+    },
+    [applySessionFile],
+  )
+
+  const recoverSession = useCallback(async () => {
+    if (!window.linha) return
+    try {
+      const info = await window.linha.recovery.load()
+      if (!info) {
+        say('Não há sessão para recuperar.', true)
+        return
+      }
+      // reuse the proven loader: same code path as Abrir
+      setRecovering(true)
+      await openSession(info.path)
+      await window.linha.recovery.clear()
+      setRecoverable(null)
+      say('Sessão recuperada. Salve para guardar de vez.')
+    } catch (err) {
+      say(`Falha ao recuperar: ${(err as Error).message}`, true)
+    } finally {
+      setRecovering(false)
+    }
+  }, [openSession, say])
+
+  const discardRecovery = useCallback(async () => {
+    await window.linha?.recovery.clear()
+    setRecoverable(null)
+  }, [])
 
   // dev-only probe, so the recording and seek maths can be measured from outside
   useEffect(() => {
@@ -1023,19 +1098,31 @@ export default function App() {
         inputOffset: () => engine.inputOffset,
         saveTo: (p: string) => saveSession(false, p),
         autosave: () => saveSession(false, sessionPath ?? undefined, true),
+        recoveryNow: () =>
+          window.linha?.recovery.save(buildPayload(), { sourcePath: sessionPath ?? undefined }),
+        recoveryCheck: () => window.linha?.recovery.check(),
+        recover: () => recoverSession(),
         exportTo: (p: string) => exportMix(p),
         openFrom: (p: string) => openSession(p),
       }
     }
-  }, [engine, exportMix, openSession, saveSession])
+  }, [buildPayload, engine, exportMix, openSession, recoverSession, saveSession, sessionPath])
 
   useEffect(() => {
-    if (!sessionPath || !dirty || saving) return
+    if (!dirty || !window.linha) return
     const id = window.setInterval(() => {
-      void saveSession(false, sessionPath, true)
-    }, 60000)
+      // a session already on disk is referenced, not copied: no duplicated audio
+      void window.linha?.recovery.save(buildPayload(), {
+        sourcePath: sessionPath ?? undefined,
+      })
+    }, 120000)
     return () => window.clearInterval(id)
-  }, [dirty, saveSession, saving, sessionPath])
+  }, [buildPayload, dirty, sessionPath])
+
+  useEffect(() => {
+    if (!window.linha) return
+    void window.linha.recovery.check().then(setRecoverable)
+  }, [])
 
   /* --------------------------------------------------------------- groups */
 
@@ -1553,6 +1640,29 @@ export default function App() {
           empty={
             project.tracks.length === 0 ? (
               <div className="empty">
+                {recoverable && (
+                  <div className="recover">
+                    <div>
+                      <span className="caps">sessão não salva</span>
+                      <b>{recoverable.name}</b>
+                      <em>
+                        {recoverable.tracks} canais · {new Date(recoverable.savedAt).toLocaleString('pt-BR')}
+                      </em>
+                    </div>
+                    <div className="recbtns">
+                      <button
+                        className="btn primary"
+                        onClick={() => void recoverSession()}
+                        disabled={recovering}
+                      >
+                        {recovering ? 'recuperando…' : 'Recuperar'}
+                      </button>
+                      <button className="btn ghost" onClick={() => void discardRecovery()}>
+                        Descartar
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <h2>Uma música entra. Seis linhas saem. Você toca por cima.</h2>
                 <p>
                   Abra um arquivo e o Demucs separa em vocal, bateria, baixo, outros, piano e
