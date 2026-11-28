@@ -1241,6 +1241,28 @@ export default function App() {
     [selectedClip],
   )
 
+  const deleteTrack = useCallback(
+    (trackId: string) => {
+      const track = projectRef.current.tracks.find((t) => t.id === trackId)
+      if (!track) return
+      if (recJob.current) {
+        void recJob.current.capture.cancel()
+        recJob.current = null
+        setRecordingTrack(null)
+      }
+      commit((p) => {
+        const tracks = p.tracks.filter((t) => t.id !== trackId)
+        // a group with no children disappears with them
+        const used = new Set(tracks.map((t) => t.group).filter(Boolean) as string[])
+        return { ...p, tracks, groups: p.groups.filter((g) => used.has(g.id)) }
+      })
+      setSelectedClip((id) => (id && track.clips.some((c) => c.id === id) ? null : id))
+      setExtraSelected((ids) => ids.filter((id) => !track.clips.some((c) => c.id === id)))
+      say(`Canal removido: ${track.name}. Ctrl+Z desfaz.`)
+    },
+    [commit, say],
+  )
+
   const deleteSelected = useCallback(() => {
     if (!selectedIds.length) return
     commit((p) => ({
@@ -1491,6 +1513,7 @@ export default function App() {
           headRef={headRef}
           onSeek={seek}
           onUpdateTrack={updateTrack}
+          onDeleteTrack={deleteTrack}
           onMoveClip={moveClip}
           onSelectClip={selectClip}
           onRetrackClip={retrackClip}

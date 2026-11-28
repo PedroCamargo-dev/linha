@@ -11,9 +11,19 @@ type Props = {
   anySolo: boolean
   devices: MediaDeviceInfo[]
   onUpdate: (patch: Partial<Track>) => void
+  onDelete: () => void
 }
 
-export function PatchCell({ track, index, selected, recording, anySolo, devices, onUpdate }: Props) {
+export function PatchCell({
+  track,
+  index,
+  selected,
+  recording,
+  anySolo,
+  devices,
+  onUpdate,
+  onDelete,
+}: Props) {
   const hex = trackHex(track.color)
   const dimmed = (anySolo && !track.solo) || track.mute
 
@@ -34,6 +44,14 @@ export function PatchCell({ track, index, selected, recording, anySolo, devices,
           spellCheck={false}
           aria-label={`Nome do canal ${index + 1}`}
         />
+        <button
+          className="pcdel"
+          onClick={onDelete}
+          title={`Remover ${track.name} (Ctrl+Z desfaz)`}
+          aria-label={`Remover o canal ${track.name}`}
+        >
+          ×
+        </button>
       </div>
 
       {track.armed && devices.length > 0 ? (
