@@ -41,6 +41,21 @@ export type Send = {
   preFader: boolean
 }
 
+export type AutomationPoint = {
+  id: string
+  /** seconds on the timeline */
+  time: number
+  /** 0..1.2 for volume, -1..1 for pan */
+  value: number
+  /** how to reach this point: ramp from the previous one, or jump */
+  curve: 'linear' | 'hold'
+}
+
+export type Envelope = {
+  param: 'volume' | 'pan'
+  points: AutomationPoint[]
+}
+
 export type Track = {
   id: string
   name: string
@@ -57,6 +72,8 @@ export type Track = {
   group?: string
   /** where this channel sends a copy of its signal */
   sends?: Send[]
+  /** parameter envelopes; when present they drive the fader/pan during playback */
+  automation?: Envelope[]
   /** which audio input this channel records from (device id) */
   inputId?: string
   /** where the audio came from on disk, when it is still there (re-separation) */

@@ -239,6 +239,14 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F10 — Automação — **implementado (volume e pan)**
+
+`Track.automation[{param, points[{time,value,curve}]}]`. O motor separou o mudo num nó
+`gate`, então o fader é do envelope. Ao dar play, `scheduleAutomation` escreve
+`setValueAtTime`/`linearRampToValueAtTime` no `GainNode` e no `StereoPanner`; ao parar,
+`restoreStaticParams` devolve o valor do canal. Falta: curvas bezier, automação de
+qualquer parâmetro (só volume e pan), e gravar automação movendo o fader.
+
 ### F9 — Roteamento — **implementado (envios)**
 
 `Track.sends[{to, gain, preFader}]`. No motor cada faixa ganhou um nó `pre` antes do fader,

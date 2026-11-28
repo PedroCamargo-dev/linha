@@ -152,6 +152,7 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
       group: t.group,
       inputId: t.inputId,
       sends: t.sends || [],
+      automation: t.automation || [],
       clips: (t.clips || []).map((c) => ({
         id: c.id,
         name: c.name,

@@ -10,12 +10,43 @@ export type EngineState = {
 }
 
 type TrackNodes = {
-  /** split point before the fader: sources and pre-fader sends connect here */
+  /** split point before everything: sources and pre-fader sends connect here */
   pre: GainNode
-  /** fader: volume, mute and solo land here */
+  /** mute and solo only, so an envelope can own the fader without fighting them */
+  gate: GainNode
+  /** fader: volume, or the volume envelope when one exists */
   input: GainNode
   pan: StereoPannerNode
   analyser: AnalyserNode
+}
+
+/** value of an envelope at a given time, linear between points */
+export function envelopeValueAt(points: Array<{ time: number; value: number; curve: 'linear' | 'hold' }>, t: number): number {
+  if (!points.length) return 0
+  const sorted = [...points].sort((a, b) => a.time - b.time)
+  if (t <= sorted[0].time) {
+    // two points at the same instant: the last one wins
+    let value = sorted[0].value
+    for (const p of sorted) {
+      if (p.time !== sorted[0].time) break
+      value = p.value
+    }
+    return value
+  }
+  const last = sorted[sorted.length - 1]
+  if (t >= last.time) return last.value
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1]
+    const b = sorted[i]
+    if (t <= b.time) {
+      if (b.curve === 'hold') return a.value
+      const span = b.time - a.time
+      if (span <= 0) return b.value
+      const k = (t - a.time) / span
+      return a.value + (b.value - a.value) * k
+    }
+  }
+  return last.value
 }
 
 type SendNode = {
@@ -181,27 +212,40 @@ export class Engine {
       if (!n) {
         const pre = this.ctx.createGain()
         pre.gain.value = 1
+        const gate = this.ctx.createGain()
         const input = this.ctx.createGain()
         const pan = this.ctx.createStereoPanner()
         const analyser = this.ctx.createAnalyser()
         analyser.fftSize = 256
         analyser.smoothingTimeConstant = 0.6
-        pre.connect(input)
+        pre.connect(gate)
+        gate.connect(input)
         input.connect(pan)
         pan.connect(analyser)
         analyser.connect(this.master)
-        n = { pre, input, pan, analyser }
+        n = { pre, gate, input, pan, analyser }
         this.nodes.set(t.id, n)
       }
       const audible = !t.mute && (!anySolo || t.solo)
-      const target = audible ? t.volume : 0
-      n.input.gain.setTargetAtTime(target, this.ctx.currentTime, 0.012)
-      n.pan.pan.setTargetAtTime(t.pan, this.ctx.currentTime, 0.012)
+      n.gate.gain.setTargetAtTime(audible ? 1 : 0, this.ctx.currentTime, 0.012)
+
+      // an envelope owns the parameter while the transport runs; otherwise the
+      // static value from the channel strip applies
+      const volEnv = t.automation?.find((e) => e.param === 'volume')
+      const panEnv = t.automation?.find((e) => e.param === 'pan')
+      const playingEnvelopes = this.playing
+      if (!(volEnv && volEnv.points.length > 1 && playingEnvelopes)) {
+        n.input.gain.setTargetAtTime(t.volume, this.ctx.currentTime, 0.012)
+      }
+      if (!(panEnv && panEnv.points.length > 1 && playingEnvelopes)) {
+        n.pan.pan.setTargetAtTime(t.pan, this.ctx.currentTime, 0.012)
+      }
     }
 
     for (const [id, n] of this.nodes) {
       if (!state.tracks.find((t) => t.id === id)) {
         n.pre.disconnect()
+        n.gate.disconnect()
         n.input.disconnect()
         n.pan.disconnect()
         n.analyser.disconnect()
@@ -210,6 +254,11 @@ export class Engine {
     }
 
     this.syncSends(state)
+
+    // an envelope edited mid-playback must take effect right away
+    if (this.playing) {
+      this.scheduleAutomation(this.getPosition(), this.ctx.currentTime + 0.02)
+    }
 
     const clipCountChanged =
       JSON.stringify(state.tracks.map((t) => t.clips.length)) !==
@@ -297,6 +346,13 @@ export class Engine {
     }
   }
 
+  /** live values of a track's parameters, for testing and for the UI later */
+  debugParams(id: string): { gain: number; pan: number; gate: number } | null {
+    const n = this.nodes.get(id)
+    if (!n) return null
+    return { gain: n.input.gain.value, pan: n.pan.pan.value, gate: n.gate.gain.value }
+  }
+
   /** level arriving at a track's fader, sends included */
   trackLevel(id: string): number {
     const n = this.nodes.get(id)
@@ -377,6 +433,7 @@ export class Engine {
     this.startPos = pos
     this.startCtxTime = at
     this.scheduleWindow(pos, at)
+    this.scheduleAutomation(pos, at)
     this.startLoopTimer(pos, at)
     this.startMetronome(pos, at)
     this.armEndStop()
@@ -393,6 +450,7 @@ export class Engine {
     this.master.gain.cancelScheduledValues(now)
     this.master.gain.setValueAtTime(this.master.gain.value, now)
     this.master.gain.linearRampToValueAtTime(0, now + FADE)
+    this.restoreStaticParams()
     window.setTimeout(() => {
       // only the sources that existed at stop time: a fast play() must survive
       for (const s of dying) {
@@ -418,6 +476,19 @@ export class Engine {
   async toggle(from?: number) {
     if (this.playing) this.stop()
     else await this.play(from)
+  }
+
+  /** hand the fader and pan back to their static values after a stop */
+  private restoreStaticParams() {
+    const now = this.ctx.currentTime
+    for (const track of this.state.tracks) {
+      const n = this.nodes.get(track.id)
+      if (!n) continue
+      n.input.gain.cancelScheduledValues(now)
+      n.input.gain.setTargetAtTime(track.volume, now, 0.02)
+      n.pan.pan.cancelScheduledValues(now)
+      n.pan.pan.setTargetAtTime(track.pan, now, 0.02)
+    }
   }
 
   private clearTimers() {
@@ -446,6 +517,35 @@ export class Engine {
       }
     }
     this.clicks = []
+  }
+
+  /**
+   * Write the envelopes onto the AudioParams with sample-accurate scheduling.
+   * Called on play and whenever the project changes mid-playback.
+   */
+  scheduleAutomation(fromPos: number, atTime: number) {
+    const { tracks, loop } = this.state
+    const end = loop.enabled && loop.end > loop.start && fromPos < loop.end ? loop.end : Infinity
+
+    for (const track of tracks) {
+      const nodes = this.nodes.get(track.id)
+      if (!nodes) continue
+      for (const env of track.automation ?? []) {
+        if (env.points.length < 2) continue
+        const param = env.param === 'volume' ? nodes.input.gain : nodes.pan.pan
+        const sorted = [...env.points].sort((a, b) => a.time - b.time)
+        const now = Math.max(atTime, this.ctx.currentTime)
+        param.cancelScheduledValues(now)
+        param.setValueAtTime(envelopeValueAt(sorted, fromPos), now)
+        for (const p of sorted) {
+          if (p.time <= fromPos || p.time > end) continue
+          const when = atTime + (p.time - fromPos)
+          if (when <= now) continue
+          if (p.curve === 'hold') param.setValueAtTime(p.value, when)
+          else param.linearRampToValueAtTime(p.value, when)
+        }
+      }
+    }
   }
 
   private scheduleWindow(fromPos: number, atTime: number) {

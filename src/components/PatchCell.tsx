@@ -13,6 +13,8 @@ type Props = {
   onUpdate: (patch: Partial<Track>) => void
   onDelete: () => void
   onSends: () => void
+  onAutomation: () => void
+  autoOpen: boolean
 }
 
 export function PatchCell({
@@ -25,6 +27,8 @@ export function PatchCell({
   onUpdate,
   onDelete,
   onSends,
+  onAutomation,
+  autoOpen,
 }: Props) {
   const hex = trackHex(track.color)
   const dimmed = (anySolo && !track.solo) || track.mute
@@ -129,6 +133,15 @@ export function PatchCell({
           aria-label={`Panorama de ${track.name}`}
         />
         <span className="pv">{fmtPan(track.pan)}</span>
+        <button
+          className={`sendbtn${autoOpen ? ' used' : ''}`}
+          onClick={onAutomation}
+          title={`Automação de ${track.name}`}
+          aria-label={`Automação de ${track.name}`}
+          aria-pressed={autoOpen}
+        >
+          A
+        </button>
         <button
           className={`sendbtn${track.sends?.length ? ' used' : ''}`}
           onClick={onSends}

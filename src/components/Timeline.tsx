@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import type { Clip, Group, Project, SnapMode, Track } from '../types'
+import type { AutomationPoint, Clip, Group, Project, SnapMode, Track } from '../types'
 import { clamp, fmtShort } from '../lib/format'
 import { getPeaks } from '../audio/peaks'
 
@@ -28,6 +28,14 @@ type Props = {
   onUpdateTrack: (id: string, patch: Partial<Track>) => void
   onDeleteTrack: (id: string) => void
   onTrackSends: (id: string) => void
+  autoTrack: string | null
+  autoParam: 'volume' | 'pan'
+  onAutoClose: () => void
+  onAutoParam: (p: 'volume' | 'pan') => void
+  onAutoAdd: (trackId: string, time: number, value: number) => void
+  onAutoMove: (trackId: string, pointId: string, time: number, value: number) => void
+  onAutoRemove: (trackId: string, pointId: string) => void
+  onAutomationToggle: (trackId: string) => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
   onSelectClip: (id: string | null, additive?: boolean) => void
   onRetrackClip: (clipId: string, toTrackId: string) => void
@@ -71,6 +79,14 @@ export function Timeline(props: Props) {
     onUpdateTrack,
     onDeleteTrack,
     onTrackSends,
+    autoTrack,
+    autoParam,
+    onAutoClose,
+    onAutoParam,
+    onAutoAdd,
+    onAutoMove,
+    onAutoRemove,
+    onAutomationToggle,
     onMoveClip,
     onSelectClip,
     onRetrackClip,
@@ -265,6 +281,23 @@ export function Timeline(props: Props) {
           </div>
         </div>
 
+        {autoTrack && (
+          <div className="autobar" style={{ width }}>
+            <span className="caps">automação</span>
+            <b>{project.tracks.find((t) => t.id === autoTrack)?.name ?? ''}</b>
+            <button className={`pretog${autoParam === 'volume' ? ' on' : ''}`} onClick={() => onAutoParam('volume')}>
+              volume
+            </button>
+            <button className={`pretog${autoParam === 'pan' ? ' on' : ''}`} onClick={() => onAutoParam('pan')}>
+              pan
+            </button>
+            <span className="autohint">clique adiciona ponto · arraste move · clique direito remove</span>
+            <button className="btn ghost" onClick={onAutoClose}>
+              fechar
+            </button>
+          </div>
+        )}
+
         {project.tracks.length === 0 && (
           <div className="emptygrid" style={{ width, ...gridStyle }} aria-hidden="true" />
         )}
@@ -327,8 +360,22 @@ export function Timeline(props: Props) {
                 onUpdate={(patch) => onUpdateTrack(row.track.id, patch)}
                 onDelete={() => onDeleteTrack(row.track.id)}
                 onSends={() => onTrackSends(row.track.id)}
+                onAutomation={() => onAutomationToggle(row.track.id)}
+                autoOpen={autoTrack === row.track.id}
               />
               <div className="lane" data-track-id={row.track.id} style={{ width, ...gridStyle }}>
+                {autoTrack === row.track.id && (
+                  <AutomationLayer
+                    track={row.track}
+                    param={autoParam}
+                    pps={pps}
+                    width={width}
+                    height={112}
+                    onAdd={(t, v) => onAutoAdd(row.track.id, t, v)}
+                    onMove={(id, t, v) => onAutoMove(row.track.id, id, t, v)}
+                    onRemove={(id) => onAutoRemove(row.track.id, id)}
+                  />
+                )}
                 {row.track.clips.map((clip) => (
                   <ClipView
                     key={clip.id}
@@ -530,3 +577,99 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect, 
 }
 
 // tiny local helper so the component stays readable
+
+function AutomationLayer({
+  track,
+  param,
+  pps,
+  width,
+  height,
+  onAdd,
+  onMove,
+  onRemove,
+}: {
+  track: Track
+  param: 'volume' | 'pan'
+  pps: number
+  width: number
+  height: number
+  onAdd: (time: number, value: number) => void
+  onMove: (pointId: string, time: number, value: number) => void
+  onRemove: (pointId: string) => void
+}) {
+  const env = track.automation?.find((e) => e.param === param)
+  const points: AutomationPoint[] = [...(env?.points ?? [])].sort((a, b) => a.time - b.time)
+  const max = param === 'volume' ? 1.2 : 1
+  const min = param === 'volume' ? 0 : -1
+
+  const yOf = (v: number) => {
+    const norm = (v - min) / (max - min)
+    return height - 10 - norm * (height - 20)
+  }
+  const valueOf = (y: number) => {
+    const norm = 1 - (y - 10) / (height - 20)
+    return Math.max(min, Math.min(max, min + norm * (max - min)))
+  }
+
+  const path = points.length
+    ? points
+        .map((p, i) => `${i === 0 ? 'M' : p.curve === 'hold' ? 'L' : 'L'} ${p.time * pps} ${yOf(p.value)}`)
+        .join(' ')
+    : ''
+
+  const drag = (p: AutomationPoint) => (e: React.PointerEvent) => {
+    e.stopPropagation()
+    const target = e.currentTarget as SVGCircleElement
+    target.setPointerCapture?.(e.pointerId)
+    const rect = (target.ownerSVGElement as SVGSVGElement).getBoundingClientRect()
+    const move = (ev: PointerEvent) => {
+      const time = Math.max(0, (ev.clientX - rect.left) / pps)
+      const value = valueOf(ev.clientY - rect.top)
+      onMove(p.id, Math.round(time * 100) / 100, Math.round(value * 1000) / 1000)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  return (
+    <svg
+      className="autolayer"
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
+        const time = Math.max(0, (e.clientX - rect.left) / pps)
+        onAdd(Math.round(time * 100) / 100, Math.round(valueOf(e.clientY - rect.top) * 1000) / 1000)
+      }}
+    >
+      <rect x={0} y={0} width={width} height={height} fill="transparent" />
+      {points.length > 1 && (
+        <path d={path} fill="none" stroke="var(--chalk-2)" strokeWidth="1.5" opacity="0.9" />
+      )}
+      {points.map((p) => (
+        <circle
+          key={p.id}
+          cx={p.time * pps}
+          cy={yOf(p.value)}
+          r={4}
+          fill="var(--board)"
+          stroke="var(--chalk)"
+          strokeWidth="1.5"
+          style={{ cursor: 'grab' }}
+          onPointerDown={drag(p)}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onRemove(p.id)
+          }}
+        />
+      ))}
+    </svg>
+  )
+}

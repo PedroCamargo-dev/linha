@@ -16,7 +16,16 @@ import {
   type RecipeId,
 } from './lib/models'
 import { barsBeats, clamp, fmtDb, fmtShort, fmtTime } from './lib/format'
-import type { Clip, Project, Send, SepCheck, SessionPayload, SnapMode, Track } from './types'
+import type {
+  AutomationPoint,
+  Clip,
+  Project,
+  Send,
+  SepCheck,
+  SessionPayload,
+  SnapMode,
+  Track,
+} from './types'
 import { encodeWav } from './lib/wav'
 
 export default function App() {
@@ -66,6 +75,8 @@ export default function App() {
   const [scriptLog, setScriptLog] = useState<string[]>([])
   const [scriptsOpen, setScriptsOpen] = useState(false)
   const [sendsFor, setSendsFor] = useState<string | null>(null)
+  const [autoTrack, setAutoTrack] = useState<string | null>(null)
+  const [autoParam, setAutoParam] = useState<'volume' | 'pan'>('volume')
   const [installLog, setInstallLog] = useState('')
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -1108,6 +1119,25 @@ export default function App() {
         recover: () => recoverSession(),
         project: () => projectRef.current,
         level: (id: string) => engine.trackLevel(id),
+        params: (id: string) => engine.debugParams(id),
+        setAutomation: (trackId: string, param: 'volume' | 'pan', points: Array<{ time: number; value: number }>) =>
+          commit((p) => ({
+            ...p,
+            tracks: p.tracks.map((t) =>
+              t.id === trackId
+                ? {
+                    ...t,
+                    automation: [
+                      ...(t.automation ?? []).filter((e) => e.param !== param),
+                      {
+                        param,
+                        points: points.map((pt) => ({ ...pt, id: uid('pt'), curve: 'linear' as const })),
+                      },
+                    ],
+                  }
+                : t,
+            ),
+          })),
         exportTo: (p: string) => exportMix(p),
         openFrom: (p: string) => openSession(p),
       }
@@ -1211,6 +1241,53 @@ export default function App() {
       commit((p) => ({ ...p, markers: p.markers.filter((m) => m.id !== id) }))
     },
     [commit],
+  )
+
+  /* ----------------------------------------------------------- automation */
+
+  const editEnvelope = useCallback(
+    (trackId: string, param: 'volume' | 'pan', fn: (points: AutomationPoint[]) => AutomationPoint[]) => {
+      commit((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => {
+          if (t.id !== trackId) return t
+          const automation = [...(t.automation ?? [])]
+          const index = automation.findIndex((e) => e.param === param)
+          const points = fn(index >= 0 ? automation[index].points : [])
+          const sorted = [...points].sort((a, b) => a.time - b.time)
+          if (index >= 0) automation[index] = { param, points: sorted }
+          else automation.push({ param, points: sorted })
+          return { ...t, automation }
+        }),
+      }))
+    },
+    [commit],
+  )
+
+  const addAutoPoint = useCallback(
+    (trackId: string, time: number, value: number) => {
+      editEnvelope(trackId, autoParam, (points) => [
+        ...points,
+        { id: uid('pt'), time, value, curve: 'linear' as const },
+      ])
+    },
+    [autoParam, editEnvelope],
+  )
+
+  const moveAutoPoint = useCallback(
+    (trackId: string, pointId: string, time: number, value: number) => {
+      editEnvelope(trackId, autoParam, (points) =>
+        points.map((p) => (p.id === pointId ? { ...p, time, value } : p)),
+      )
+    },
+    [autoParam, editEnvelope],
+  )
+
+  const removeAutoPoint = useCallback(
+    (trackId: string, pointId: string) => {
+      editEnvelope(trackId, autoParam, (points) => points.filter((p) => p.id !== pointId))
+    },
+    [autoParam, editEnvelope],
   )
 
   /* ---------------------------------------------------------------- sends */
@@ -1734,6 +1811,14 @@ export default function App() {
           onUpdateTrack={updateTrack}
           onDeleteTrack={deleteTrack}
           onTrackSends={setSendsFor}
+          autoTrack={autoTrack}
+          autoParam={autoParam}
+          onAutoClose={() => setAutoTrack(null)}
+          onAutoParam={setAutoParam}
+          onAutoAdd={addAutoPoint}
+          onAutoMove={moveAutoPoint}
+          onAutoRemove={removeAutoPoint}
+          onAutomationToggle={(id) => setAutoTrack((prev) => (prev === id ? null : id))}
           onMoveClip={moveClip}
           onSelectClip={selectClip}
           onRetrackClip={retrackClip}

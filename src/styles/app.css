@@ -1908,3 +1908,38 @@
   font-size: 10.5px;
   padding: 0 6px;
 }
+
+/* automation */
+.autolayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: crosshair;
+}
+.autobar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  flex: none;
+  padding: 0 14px 0 calc(var(--patch) + 14px);
+  border-bottom: 1px solid var(--line-2);
+  background: var(--board-2);
+  position: sticky;
+  left: 0;
+}
+.autobar b {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--chalk);
+}
+.autobar .autohint {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+  letter-spacing: 0.03em;
+}
+.autobar .btn {
+  margin-left: auto;
+  height: 22px;
+}
