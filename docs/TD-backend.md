@@ -239,6 +239,32 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F16 — MIDI e piano roll — **implementado (mínimo tocável)**
+
+`Clip.kind='midi'` com `notes[{pitch,start,duration,velocity}]` em tempo de clipe, e
+`Track.instrument{wave,gain,attack,release,cutoff}`. O motor agenda as notas no mesmo
+`scheduleWindow` do áudio: cada nota vira um oscilador com envelope de ataque/relase e um
+low-pass, ligado no nó `pre` do canal, então ganho, pan, mute, solo, automação e envios
+valem para o MIDI como para o áudio. Editar nota ou instrumento durante a reprodução
+reagenda na hora.
+
+Correção que o MIDI obrigou: a regra de takes empilhados sombreava qualquer clipe de take
+menor que se sobrepusesse — agora só sombreia quem compartilha a passagem, então um clipe
+MIDI convive com um take de áudio (e o comping continua mandando quando há região).
+
+O piano roll (`src/components/PianoRoll.tsx`) usa a grade do tempo map: cria no clique,
+move arrastando, redimensiona pela alça, apaga com clique direito, quantiza início ou
+início+fim por `quantizeNotes` (`src/lib/midi.ts`, 9 testes).
+
+Medido: movimento do mouse criou notas em 0 / 0.469 / 0.938 s (batida a 128 BPM); nota em
+1.113 s quantizada para 0.938 s; agendamento `[{60,0,d 0.469},{64,0.469,0.469},{67,0.938,0.37}]`;
+nível do canal só-MIDI 0.1053 → 0.105 → 0 ao fim das notas; arrasto mudou pitch 60→63 e
+início 0→0.938; alça levou a duração 0.469→1.406; salvar e reabrir preserva notas e
+instrumento; `Ctrl+Z` desfaz nota, arrasto e exclusão.
+
+Falta: gravação de MIDI por entrada, lanes de CC, edição de velocity, seleção múltipla,
+quantização com força (50–100%) e instrumentos além do oscilador.
+
 ### F15 — Tempo map — **implementado (andamento e compasso)**
 
 `Project.tempoMap[{time,bpm,beatsPerBar}]`. O motor não agenda por batida (os clipes já estão

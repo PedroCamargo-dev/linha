@@ -3,6 +3,7 @@ import { Engine, type Capture } from './audio/engine'
 import { computePeaks, putPeaks } from './audio/peaks'
 import { buildDemo } from './audio/demo'
 import { Timeline, setBufferDurationLookup } from './components/Timeline'
+import { PianoRoll } from './components/PianoRoll'
 import { Transport } from './components/Transport'
 import { SeparatorSheet, type StemResult } from './components/SeparatorSheet'
 import { emptyProject, newClip, newTrack, projectDuration, uid, trackHex } from './lib/project'
@@ -16,14 +17,17 @@ import {
   type RecipeId,
 } from './lib/models'
 import { clamp, fmtDb, fmtShort, fmtTime } from './lib/format'
-import { barsBeatsAt } from './lib/tempo'
+import { barsBeatsAt, snapStepAt } from './lib/tempo'
+import { DEFAULT_INSTRUMENT, quantizeNotes } from './lib/midi'
 import type {
   AutomationPoint,
   Clip,
+  Instrument,
   Project,
   Send,
   SepCheck,
   SessionPayload,
+  MidiNote,
   SnapMode,
   TempoPoint,
   Track,
@@ -80,6 +84,8 @@ export default function App() {
   const [scriptsOpen, setScriptsOpen] = useState(false)
   const [sendsFor, setSendsFor] = useState<string | null>(null)
   const [keymap, setKeymap] = useState<Record<string, string>>(DEFAULT_KEYMAP)
+  /** which MIDI clip the piano roll is editing */
+  const [midiFor, setMidiFor] = useState<{ trackId: string; clipId: string } | null>(null)
   const [settingsAt, setSettingsAt] = useState(0)
   const [autoTrack, setAutoTrack] = useState<string | null>(null)
   const [autoParam, setAutoParam] = useState<'volume' | 'pan'>('volume')
@@ -1131,6 +1137,20 @@ export default function App() {
       for (const t of res.session.tracks) {
         const clips: Clip[] = []
         for (const c of t.clips) {
+          if (c.kind === 'midi' || c.notes) {
+            clips.push({
+              id: c.id || uid('clip'),
+              kind: 'midi',
+              bufferId: '',
+              name: c.name,
+              start: c.start,
+              offset: c.offset,
+              duration: c.duration,
+              take: c.take,
+              notes: c.notes ?? [],
+            })
+            continue
+          }
           const bufferId = c.file ? bufferFor.get(c.file) : undefined
           if (!bufferId) continue
           clips.push({
@@ -1504,6 +1524,140 @@ export default function App() {
     },
     [commit, engine, say],
   )
+
+  /* ----------------------------------------------------------------- midi */
+
+  const midiClip = useMemo(() => {
+    if (!midiFor) return null
+    const track = project.tracks.find((t) => t.id === midiFor.trackId)
+    const clip = track?.clips.find((c) => c.id === midiFor.clipId)
+    return track && clip ? { track, clip } : null
+  }, [midiFor, project.tracks])
+
+  const addMidiClip = useCallback(() => {
+    const p0 = projectRef.current
+    const track =
+      p0.tracks.find((t) => t.clips.some((c) => c.id === selectedClip)) ??
+      p0.tracks[p0.tracks.length - 1]
+    if (!track) {
+      say('Crie um canal primeiro (T).', true)
+      return
+    }
+    const at = p0.loop.enabled && p0.loop.end > p0.loop.start ? p0.loop.start : engine.getPosition()
+    const bar = snapStepAt(p0, at, 'bar') || 2
+    const duration = Math.max(bar, Math.round((bar * 4) * 1000) / 1000)
+    const clip: Clip = {
+      id: uid('clip'),
+      kind: 'midi',
+      bufferId: '',
+      name: 'MIDI',
+      start: Math.round(at * 1000) / 1000,
+      offset: 0,
+      duration,
+      take: track.clips.filter((c) => c.kind === 'midi').length + 1,
+      notes: [],
+    }
+    commit((p) => ({
+      ...p,
+      tracks: p.tracks.map((t) =>
+        t.id !== track.id
+          ? t
+          : {
+              ...t,
+              instrument: t.instrument ?? DEFAULT_INSTRUMENT,
+              clips: [...t.clips, clip],
+            },
+      ),
+    }))
+    setSelectedClip(clip.id)
+    setMidiFor({ trackId: track.id, clipId: clip.id })
+    say(`Clipe MIDI de ${(duration / bar).toFixed(0)} compassos em ${at.toFixed(2)} s — clique para escrever.`)
+  }, [commit, engine, say, selectedClip])
+
+  const openMidi = useCallback((trackId: string, clipId: string) => {
+    setSelectedClip(clipId)
+    setMidiFor({ trackId, clipId })
+  }, [])
+
+  const editMidiNotes = useCallback(
+    (trackId: string, clipId: string, fn: (notes: MidiNote[]) => MidiNote[]) => {
+      commit((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id !== trackId
+            ? t
+            : {
+                ...t,
+                clips: t.clips.map((c) =>
+                  c.id === clipId ? { ...c, notes: fn(c.notes ?? []) } : c,
+                ),
+              },
+        ),
+      }))
+    },
+    [commit],
+  )
+
+  const setInstrument = useCallback(
+    (trackId: string, patch: Partial<Instrument>) => {
+      commit((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id !== trackId
+            ? t
+            : { ...t, instrument: { ...(t.instrument ?? DEFAULT_INSTRUMENT), ...patch } },
+        ),
+      }))
+    },
+    [commit],
+  )
+
+  const quantizeMidi = useCallback(
+    (ends: boolean) => {
+      if (!midiFor) return
+      const p0 = projectRef.current
+      const track = p0.tracks.find((t) => t.id === midiFor.trackId)
+      const clip = track?.clips.find((c) => c.id === midiFor.clipId)
+      if (!track || !clip) return
+      const step = snapStepAt(p0, clip.start, snap === 'off' ? 'beat' : snap)
+      if (!(step > 0)) return
+      const notes = clip.notes ?? []
+      if (!notes.length) {
+        say('Não há notas para quantizar.', true)
+        return
+      }
+      const next = quantizeNotes(notes, step, { ends })
+      const changed = next.filter((n, i) => n.start !== notes[i].start || n.duration !== notes[i].duration)
+      editMidiNotes(track.id, clip.id, () => next)
+      say(
+        changed.length
+          ? `${changed.length} nota${changed.length === 1 ? '' : 's'} encaixada${changed.length === 1 ? '' : 's'} em ${step.toFixed(3)} s${ends ? ' (início e fim)' : ''}.`
+          : 'Tudo já estava na grade.',
+      )
+    },
+    [editMidiNotes, midiFor, say, snap],
+  )
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    // separate global: the main probe object is rebuilt on every project change
+    ;(window as unknown as Record<string, unknown>).__midi = {
+      add: addMidiClip,
+      open: openMidi,
+      quantize: quantizeMidi,
+      notes: () => {
+        const t = projectRef.current.tracks.find((x) => x.id === midiFor?.trackId)
+        return t?.clips.find((c) => c.id === midiFor?.clipId)?.notes ?? []
+      },
+      scheduled: (since = 0) => engine.debugMidi(since),
+      clearLog: () => engine.clearMidiLog(),
+      setNotes: (notes: MidiNote[]) => {
+        if (!midiFor) return false
+        editMidiNotes(midiFor.trackId, midiFor.clipId, () => notes)
+        return true
+      },
+    }
+  }, [addMidiClip, editMidiNotes, engine, midiFor, openMidi, quantizeMidi])
 
   /* ---------------------------------------------------------------- punch */
 
@@ -1917,6 +2071,14 @@ export default function App() {
         case 'tempo':
           editTempo({ bpm: projectRef.current.bpm }, 'add')
           break
+        case 'midi':
+          addMidiClip()
+          break
+        case 'close':
+          setMidiFor(null)
+          setHelpOpen(false)
+          setScriptsOpen(false)
+          break
         case 'save':
           void saveSession(false)
           break
@@ -1950,6 +2112,7 @@ export default function App() {
       addTrack,
       commit,
       deleteSelected,
+      addMidiClip,
       duplicateTrack,
       editTempo,
       engine,
@@ -2130,6 +2293,8 @@ export default function App() {
           onPunch={patchPunch}
           onTempo={editTempo}
           onComp={promoteComp}
+          onOpenMidi={openMidi}
+          onAddMidi={addMidiClip}
           onPunchToggle={() => patchPunch({ enabled: !project.punch.enabled })}
           onMoveClip={moveClip}
           onSelectClip={selectClip}
@@ -2228,6 +2393,21 @@ export default function App() {
         />
         {dragOver && <div className="dropzone">solte para importar</div>}
       </div>
+
+      {midiClip && (
+        <PianoRoll
+          clip={midiClip.clip}
+          trackName={midiClip.track.name}
+          instrument={midiClip.track.instrument ?? DEFAULT_INSTRUMENT}
+          project={project}
+          pps={pps}
+          snap={snap}
+          onNotes={(fn) => editMidiNotes(midiClip.track.id, midiClip.clip.id, fn)}
+          onInstrument={(patch) => setInstrument(midiClip.track.id, patch)}
+          onQuantize={quantizeMidi}
+          onClose={() => setMidiFor(null)}
+        />
+      )}
 
       <Transport
         posRef={posRef}

@@ -1,7 +1,32 @@
 export type StemName = 'vocals' | 'drums' | 'bass' | 'other'
 
+export type MidiNote = {
+  id: string
+  /** MIDI note number, 21 (A0) .. 108 (C8) */
+  pitch: number
+  /** seconds from the clip start */
+  start: number
+  duration: number
+  /** 0..1 — 0.8 is the default, never silent */
+  velocity: number
+}
+
+export type Instrument = {
+  wave: 'sawtooth' | 'square' | 'triangle' | 'sine'
+  /** linear output level of the oscillator */
+  gain: number
+  attack: number
+  release: number
+  /** low-pass cutoff in Hz, 18000 means effectively open */
+  cutoff: number
+}
+
 export type Clip = {
   id: string
+  /** 'audio' by default; a MIDI clip carries notes instead of a buffer */
+  kind?: 'audio' | 'midi'
+  /** notes, when kind is 'midi' (times are relative to the clip start) */
+  notes?: MidiNote[]
   bufferId: string
   name: string
   /** seconds on the timeline */
@@ -92,6 +117,8 @@ export type Track = {
   automation?: Envelope[]
   /** comped ranges: which take plays where */
   comp?: CompRegion[]
+  /** the synth used to play this channel's MIDI clips */
+  instrument?: Instrument
   /** which audio input this channel records from (device id) */
   inputId?: string
   /** where the audio came from on disk, when it is still there (re-separation) */
@@ -178,9 +205,12 @@ export type SessionFile = {
       group?: string
       inputId?: string
       sends?: Send[]
+      instrument?: Instrument
       clips: Array<{
         id: string
         name: string
+        kind?: 'audio' | 'midi'
+        notes?: MidiNote[]
         start: number
         offset: number
         duration: number

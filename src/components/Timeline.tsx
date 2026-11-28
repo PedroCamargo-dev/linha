@@ -40,6 +40,8 @@ type Props = {
   onPunch: (patch: Partial<Project['punch']>) => void
   onPunchToggle: () => void
   onComp: () => void
+  onOpenMidi: (trackId: string, clipId: string) => void
+  onAddMidi: () => void
   onTempo: (patch: Partial<TempoPoint> & { id?: string }, mode: 'add' | 'update' | 'remove') => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
   onSelectClip: (id: string | null, additive?: boolean) => void
@@ -95,6 +97,8 @@ export function Timeline(props: Props) {
     onPunch,
     onPunchToggle,
     onComp,
+    onOpenMidi,
+    onAddMidi,
     onTempo,
     onMoveClip,
     onSelectClip,
@@ -495,6 +499,7 @@ export function Timeline(props: Props) {
                     onTrim={onTrimClip}
                     onSelect={onSelectClip}
                     onRetrack={onRetrackClip}
+                    onOpenMidi={onOpenMidi}
                   />
                 ))}
               </div>
@@ -536,6 +541,9 @@ export function Timeline(props: Props) {
                 title="Mudança de andamento no playhead (Y)"
               >
                 andamento <b>Y</b>
+              </button>
+              <button onClick={onAddMidi} title="Novo clipe MIDI no canal selecionado (N)">
+                midi <b>N</b>
               </button>
               <button
                 onClick={onPunchToggle}
@@ -591,12 +599,19 @@ type ClipProps = {
   onTrim: (trackId: string, clipId: string, patch: Partial<Clip>) => void
   onSelect: (id: string | null, additive?: boolean) => void
   onRetrack: (clipId: string, toTrackId: string) => void
+  onOpenMidi: (trackId: string, clipId: string) => void
 }
 
-function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSelect, onRetrack }: ClipProps) {
+function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSelect, onRetrack, onOpenMidi }: ClipProps) {
   const hex = trackHex(track.color)
-  const peak = getPeaks(clip.bufferId)?.peak ?? 0
-  const peakDb = peak > 0 ? `${(20 * Math.log10(peak)).toFixed(1).replace('-', '−')} dB` : 'mudo'
+  const isMidi = clip.kind === 'midi'
+  const notes = clip.notes ?? []
+  const peak = isMidi ? 0 : getPeaks(clip.bufferId)?.peak ?? 0
+  const peakDb = isMidi
+    ? `${notes.length} nota${notes.length === 1 ? '' : 's'}`
+    : peak > 0
+      ? `${(20 * Math.log10(peak)).toFixed(1).replace('-', '−')} dB`
+      : 'mudo'
   const width = Math.max(6, clip.duration * pps)
   const ref = useRef<HTMLDivElement | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -631,10 +646,17 @@ function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSele
   return (
     <div
       ref={ref}
-      className={`clip${selected ? ' sel' : ''}${dragging ? ' dragging' : ''}`}
+      className={`clip${selected ? ' sel' : ''}${dragging ? ' dragging' : ''}${isMidi ? ' midi' : ''}`}
       style={{ ['--k' as string]: hex, left: clip.start * pps, width }}
       onPointerDown={down}
-      title={`${clip.name} · take ${clip.take} · ${fmtShort(clip.duration)}`}
+      onDoubleClick={() => {
+        if (isMidi) onOpenMidi(track.id, clip.id)
+      }}
+      title={
+        isMidi
+          ? `${clip.name} · take ${clip.take} · ${notes.length} notas · duplo clique abre o piano roll`
+          : `${clip.name} · take ${clip.take} · ${fmtShort(clip.duration)}`
+      }
     >
       <div
         className="chandle l"
@@ -690,14 +712,33 @@ function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSele
         </span>
         <span>{peakDb}</span>
       </div>
-      <Waveform
-        bufferId={clip.bufferId}
-        hex={hex}
-        width={width - 2}
-        height={74}
-        offset={clip.offset}
-        duration={clip.duration}
-      />
+      {isMidi ? (
+        <div className="mclip" aria-hidden>
+          {notes.map((n) => {
+            const topPct = Math.max(1, Math.min(94, ((108 - n.pitch) / 87) * 100))
+            return (
+              <i
+                key={n.id}
+                style={{
+                  left: `${(n.start / Math.max(0.001, clip.duration)) * 100}%`,
+                  width: `${Math.max(1.2, (n.duration / Math.max(0.001, clip.duration)) * 100)}%`,
+                  top: `${topPct}%`,
+                  opacity: 0.45 + n.velocity * 0.55,
+                }}
+              />
+            )
+          })}
+        </div>
+      ) : (
+        <Waveform
+          bufferId={clip.bufferId}
+          hex={hex}
+          width={width - 2}
+          height={74}
+          offset={clip.offset}
+          duration={clip.duration}
+        />
+      )}
     </div>
   )
 }

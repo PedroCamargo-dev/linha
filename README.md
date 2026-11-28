@@ -116,6 +116,24 @@ A régua aceita mudanças de andamento e de compasso ao longo da música:
 
 Cada marcador começa um **compasso novo**, então a régua nunca acumula resto de batida.
 
+## MIDI e piano roll
+
+`N` cria um clipe MIDI no canal selecionado (ou no último), com 4 compassos a partir do
+playhead, e abre o **piano roll**:
+
+- clique no grid cria uma nota na altura do clique, já encaixada na grade
+- arraste a nota move tempo e altura; a alça da direita muda a duração
+- clique direito apaga
+- **quantizar** encaixa só o início; **quantizar fins** encaixa início e fim
+- a grade é a do **mapa de andamento**: batida/compasso valem na posição do clipe
+
+Cada canal tem um sintetizador simples (triângulo/serra/quadrada/seno) com corte de filtro.
+As notas são agendadas pelo mesmo lookahead do áudio, então loop, punch e automação valem
+igual. Duplo clique num clipe MIDI reabre o piano roll; `Esc` fecha.
+
+Limites honestos: não grava MIDI de teclado externo, não tem lanes de CC nem edição de
+velocity além do valor padrão — e o instrumento é um oscilador por nota, não um sampler.
+
 ## Atalhos
 
 | Tecla | Ação |
@@ -132,6 +150,8 @@ Cada marcador começa um **compasso novo**, então a régua nunca acumula resto 
 | `[` / `]` | marcar punch in / out |
 | `M` | marcador no playhead |
 | `Y` | mudança de andamento no playhead |
+| `N` | novo clipe MIDI no canal |
+| `Esc` | fechar piano roll e painéis |
 | `Ctrl+S` | salvar a sessão |
 | `Ctrl+O` | abrir uma sessão |
 | `Home` | voltar ao início |

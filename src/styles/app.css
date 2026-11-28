@@ -2050,3 +2050,192 @@
 .sigsel:hover {
   border-color: var(--line);
 }
+
+/* ------------------------------------------------------------- piano roll */
+
+.clip.midi {
+  background: color-mix(in srgb, var(--board-2) 82%, var(--k) 18%);
+}
+.mclip {
+  position: absolute;
+  inset: 22px 1px 1px 1px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.mclip i {
+  position: absolute;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--k);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--board) 60%, transparent);
+}
+
+.pianoroll {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--transport);
+  height: 42vh;
+  z-index: 24;
+  border-top: 1px solid var(--line-2);
+  background: var(--board);
+  box-shadow: 0 -22px 44px -26px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+}
+.prhead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.prtitle {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.prtitle b {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.prtitle em {
+  font-style: normal;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  color: var(--chalk-3);
+}
+.prfield {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  color: var(--chalk-3);
+}
+.prfield select,
+.prfield input {
+  height: 22px;
+  border: 1px solid var(--line);
+  background: var(--board-2);
+  color: var(--chalk);
+  font-family: inherit;
+  font-size: 10px;
+  padding: 0 4px;
+}
+.prfield input {
+  width: 66px;
+}
+.pracoes {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+.pracoes .btn {
+  height: 24px;
+  font-size: 9px;
+}
+.prbody {
+  display: flex;
+  overflow: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.prkeys {
+  position: sticky;
+  left: 0;
+  flex: 0 0 auto;
+  background: var(--board-2);
+  border-right: 1px solid var(--line);
+  z-index: 3;
+}
+.prkey {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 7px;
+  color: var(--chalk-3);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 3px;
+  cursor: pointer;
+  background: var(--chalk);
+}
+.prkey.black {
+  background: var(--board);
+  color: var(--chalk-3);
+  width: 62%;
+}
+.prkey.c {
+  color: var(--board);
+  font-weight: 600;
+}
+.prkey:hover {
+  background: var(--c4);
+}
+.prscroll {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: visible;
+}
+.prgrid {
+  position: relative;
+  background: var(--board-2);
+  cursor: crosshair;
+}
+.prrow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 45%, transparent);
+}
+.prrow.black {
+  background: color-mix(in srgb, var(--board) 55%, transparent);
+}
+.prline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--chalk) 9%, transparent);
+  pointer-events: none;
+}
+.prline.bar {
+  background: color-mix(in srgb, var(--chalk) 22%, transparent);
+}
+.prnote {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--c1);
+  border: 1px solid color-mix(in srgb, var(--board) 45%, transparent);
+  cursor: grab;
+  box-sizing: border-box;
+}
+.prnote.on {
+  background: var(--c2);
+  cursor: grabbing;
+}
+.prhandle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: ew-resize;
+  background: color-mix(in srgb, var(--chalk) 22%, transparent);
+}
+.prfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 16px;
+  border-top: 1px solid var(--line);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+}

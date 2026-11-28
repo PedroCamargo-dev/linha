@@ -1,4 +1,5 @@
-import type { Clip, TempoPoint, Track } from '../types'
+import type { Clip, Instrument, TempoPoint, Track } from '../types'
+import { DEFAULT_INSTRUMENT, midiToFreq } from '../lib/midi'
 import { beatTicks } from '../lib/tempo'
 
 type Loop = { enabled: boolean; start: number; end: number }
@@ -137,6 +138,9 @@ export class Engine {
   private sendNodes = new Map<string, SendNode>()
   private buffers = new Map<string, AudioBuffer>()
   private sources: AudioBufferSourceNode[] = []
+  private midiSources: OscillatorNode[] = []
+  /** every note the engine has scheduled, so tests can check the timing */
+  private midiLog: Array<{ id: string; pitch: number; time: number; dur: number; velocity: number }> = []
   private clicks: AudioBufferSourceNode[] = []
   private state: EngineState = {
     tracks: [],
@@ -269,12 +273,20 @@ export class Engine {
     const clipCountChanged =
       JSON.stringify(state.tracks.map((t) => t.clips.length)) !==
       JSON.stringify(prev.tracks.map((t) => t.clips.length))
+    // editing notes or the synth while the transport runs should be heard
+    const midiChanged =
+      JSON.stringify(
+        state.tracks.map((t) => [t.instrument ?? null, t.clips.map((c) => c.notes ?? null)]),
+      ) !==
+      JSON.stringify(
+        prev.tracks.map((t) => [t.instrument ?? null, t.clips.map((c) => c.notes ?? null)]),
+      )
     const loopChanged =
       prev.loop.enabled !== state.loop.enabled ||
       prev.loop.start !== state.loop.start ||
       prev.loop.end !== state.loop.end
 
-    if (this.playing && (clipCountChanged || loopChanged)) {
+    if (this.playing && (clipCountChanged || loopChanged || midiChanged)) {
       const pos = this.getPosition()
       this.play(pos)
     } else if (this.playing) {
@@ -350,6 +362,21 @@ export class Engine {
       }
       node.gain.gain.setTargetAtTime(s.gain, now, 0.01)
     }
+  }
+
+  /** Notes scheduled since the transport last started, in timeline seconds. */
+  debugMidi(since = 0): Array<{ id: string; pitch: number; time: number; dur: number; velocity: number }> {
+    return this.midiLog
+      .filter((n) => n.time >= since - 1e-6)
+      .map((n) => ({
+        ...n,
+        time: Math.round(n.time * 1000) / 1000,
+        dur: Math.round(n.dur * 1000) / 1000,
+      }))
+  }
+
+  clearMidiLog() {
+    this.midiLog = []
   }
 
   debugSegments(trackId: string): Array<{ clip: string; from: number; to: number }> {
@@ -452,6 +479,7 @@ export class Engine {
     await this.resume()
     this.clearTimers()
     this.stopSources()
+    this.midiLog = []
     const pos = from ?? this.anchorPos
     const at = this.ctx.currentTime + 0.06
     this.playing = true
@@ -534,6 +562,14 @@ export class Engine {
       }
     }
     this.sources = []
+    for (const o of this.midiSources) {
+      try {
+        o.stop()
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.midiSources = []
     for (const c of this.clicks) {
       try {
         c.stop()
@@ -574,14 +610,10 @@ export class Engine {
   }
 
   /**
-   * Where each take is actually heard. Without comps a clip owns its whole
-   * span; with comps the owner is the region's clip, and the neighbour keeps
-   * playing `XFADE` in and out so the join is a crossfade, not a cut.
-   */
-  /**
-   * Which take is heard where. Stacked takes share a span, so exactly one of
-   * them is active — the highest take number — and the others are only heard
-   * inside a comp region that names them.
+   * Which take is heard where. Two clips overlap as takes of the same passage
+   * only when they share the span: the highest take wins, the others are muted
+   * and become alternatives for comping. Clips that do not overlap (a MIDI
+   * part next to an audio take) all play, and a comp region overrides both.
    */
   private slicesFor(track: EngineState['tracks'][number]): Array<{
     clip: Clip
@@ -600,12 +632,19 @@ export class Engine {
     if (!track.clips.length) return out
 
     const regions = [...(track.comp ?? [])].sort((a, b) => a.from - b.from)
-    const ordered = [...track.clips].sort((a, b) => b.take - a.take)
-    const active = ordered[0]
+    const overlaps = (a: Clip, b: Clip) =>
+      a.start < b.start + b.duration - 1e-6 && b.start < a.start + a.duration - 1e-6
+    // a clip is shadowed only by a higher take that covers the same passage
+    const shadowed = new Set(
+      track.clips
+        .filter((c) => track.clips.some((o) => o.id !== c.id && o.take > c.take && overlaps(o, c)))
+        .map((c) => c.id),
+    )
 
-    const ownerAt = (t: number): string => {
+    /** A comp region forces one clip; everywhere else the takes rule applies. */
+    const regionOwnerAt = (t: number): string | null => {
       const r = regions.find((r) => t >= r.from && t < r.to)
-      return r ? r.clipId : active.id
+      return r ? r.clipId : null
     }
 
     for (const clip of track.clips) {
@@ -619,7 +658,9 @@ export class Engine {
       for (let i = 0; i < sorted.length - 1; i++) {
         const a = sorted[i]
         const b = sorted[i + 1]
-        if (ownerAt((a + b) / 2) !== clip.id) continue
+        if (shadowed.has(clip.id)) continue
+        const owner = regionOwnerAt((a + b) / 2)
+        if (owner && owner !== clip.id) continue
         const startsAtClip = a <= clipStart + 1e-6
         const endsAtClip = b >= clipEnd - 1e-6
         out.push({
@@ -642,8 +683,84 @@ export class Engine {
       const nodes = this.nodes.get(track.id)
       if (!nodes) continue
       for (const slice of this.slicesFor(track)) {
-        this.scheduleClip(slice.clip, nodes, fromPos, atTime, end, slice)
+        if (slice.clip.kind === 'midi') {
+          this.scheduleMidiClip(track, slice, nodes, fromPos, atTime, end)
+        } else {
+          this.scheduleClip(slice.clip, nodes, fromPos, atTime, end, slice)
+        }
       }
+    }
+  }
+
+  /**
+   * A MIDI clip is a list of notes in clip time. Notes are rescheduled with the
+   * same lookahead and loop handling as audio, and every note gets its own
+   * oscillator, so a chord is genuinely polyphonic.
+   */
+  private scheduleMidiClip(
+    track: Track,
+    slice: { clip: Clip; from: number; to: number },
+    nodes: TrackNodes,
+    fromPos: number,
+    atTime: number,
+    end: number,
+  ) {
+    const clip = slice.clip
+    const inst = track.instrument ?? DEFAULT_INSTRUMENT
+    const audibleFrom = Math.max(slice.from, fromPos)
+    const audibleTo = Math.min(slice.to, end)
+    if (audibleTo <= audibleFrom) return
+
+    for (const note of clip.notes ?? []) {
+      const noteStart = clip.start + note.start
+      const noteEnd = noteStart + note.duration
+      if (noteEnd <= audibleFrom + 1e-6 || noteStart >= audibleTo - 1e-6) continue
+      const from = Math.max(noteStart, audibleFrom)
+      const to = Math.min(noteEnd, audibleTo)
+      const at = atTime + (from - fromPos)
+      if (at < this.ctx.currentTime - 0.02) continue
+      const dur = to - from
+      if (dur <= 0.005) continue
+      this.playNote(note.pitch, at, dur, note.velocity, inst, nodes)
+      this.midiLog.push({ id: note.id, pitch: note.pitch, time: from, dur, velocity: note.velocity })
+      if (this.midiLog.length > 512) this.midiLog.splice(0, this.midiLog.length - 512)
+    }
+  }
+
+  /** One oscillator with an attack/release envelope and a low-pass, per note. */
+  private playNote(pitch: number, at: number, dur: number, velocity: number, inst: Instrument, nodes: TrackNodes) {
+    const osc = this.ctx.createOscillator()
+    osc.type = inst.wave
+    osc.frequency.value = midiToFreq(pitch)
+
+    const env = this.ctx.createGain()
+    const peak = Math.max(0.0001, inst.gain * Math.max(0.05, Math.min(1, velocity)))
+    const attack = Math.min(inst.attack, dur / 3)
+    const release = Math.min(inst.release, dur / 3)
+    env.gain.setValueAtTime(0, at)
+    env.gain.linearRampToValueAtTime(peak, at + attack)
+    env.gain.setValueAtTime(peak, Math.max(at + attack, at + dur - release))
+    env.gain.linearRampToValueAtTime(0, at + dur)
+
+    const filter = this.ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.value = inst.cutoff
+
+    osc.connect(filter)
+    filter.connect(env)
+    env.connect(nodes.pre)
+    osc.start(at)
+    osc.stop(at + dur + 0.02)
+    this.midiSources.push(osc)
+    osc.onended = () => {
+      try {
+        osc.disconnect()
+        filter.disconnect()
+        env.disconnect()
+      } catch {
+        /* already gone */
+      }
+      this.midiSources = this.midiSources.filter((o) => o !== osc)
     }
   }
 
