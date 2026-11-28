@@ -239,6 +239,27 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F28 — Loudness LUFS e normalização — **implementado**
+
+`src/lib/loudness.ts` implementa BS.1770: os dois biquads do K-weighting calculados para
+qualquer taxa (shelf + high-pass de 38 Hz), blocos de 400 ms com salto de 100 ms, gate
+absoluto em −70 LUFS e relativo 10 LU abaixo, pesos de canal da tabela 5.1 (LFE = 0).
+`normalizeBuffer` mede, calcula o ganho para o alvo, limita pelo teto de −0,3 dBFS e devolve
+`{measured, gainDb, appliedDb, achieved, limited}`.
+
+Medido no trecho 1–9 s do demo: a mixagem sem normalizar fica em **−15,9 LUFS** pela nossa
+conta e **−15,9 LUFS** no `ebur128` do ffmpeg. Normalizando para −23, o relatório diz
+`−15,9 → −23,0 (ganho −7,1 dB)` e o ffmpeg mede **−23,0 LUFS** no arquivo; para −14 o ganho é
+**+1,9 dB** e o arquivo mede **−14,0 LUFS**. O pico depois da normalização para −14 ficou em
+−1,6 dBFS, abaixo do teto.
+
+O teste unitário trava a referência: um tom de 1 kHz a −20 dBFS (mono) tem que dar −23,0 LUFS,
+que é exatamente o que o `ebur128` do ffmpeg reporta para o mesmo arquivo; também cobre +3 LU
+ao duplicar em estéreo, +6 LU ao subir 6 dB, gate de cauda, LFE ignorado e o limite de teto.
+
+Falta: loudness range (LRA), true peak com oversampling, normalização por álbum (ganho comum
+a vários stems) e medição em tempo real na saída.
+
 ### F27 — MP3 e OGG — **implementado (com fallback explícito)**
 
 `audiofx.encode` cobre `flac`, `mp3` (`libmp3lame -b:a 320k`) e `ogg` (`libvorbis -q:a 6`),

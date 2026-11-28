@@ -105,6 +105,9 @@ crossfades de comp.
   desabilita o que o build não tiver e explica na hora de exportar)
 - **trecho**: música inteira, **só o loop** ou **só o punch**
 - **dither**: TPDF de 1 LSB para 16/24 (float não precisa)
+- **loudness**: sem normalizar, ou **−14 / −16 / −23 LUFS** (ITU-R BS.1770 com K-weighting e
+  gating). O ganho é aplicado antes de codificar e limitado pelo teto de −0,3 dBFS; se o alvo
+  exigir mais que isso, o relatório mostra a loudness realmente alcançada
 - **Mixagem**: um arquivo estéreo
 - **Todos os canais**: um arquivo por canal, em lote, na mesma pasta
 

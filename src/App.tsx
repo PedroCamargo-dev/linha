@@ -51,6 +51,7 @@ import { layoutName, layoutOf, panForPair } from './lib/channels'
 import { MidiRecorder, type CapturedNote } from './lib/midiRecorder'
 import { exportRangeOf } from './lib/range'
 import { containerLabel } from './lib/exportFormat'
+import { normalizeBuffer } from './lib/loudness'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
 import {
   ACTION_LABELS,
@@ -137,6 +138,7 @@ export default function App() {
     ogg: false,
   })
   const [exportRange, setExportRange] = useState<'all' | 'loop' | 'punch'>('all')
+  const [lufsTarget, setLufsTarget] = useState<'off' | '-14' | '-16' | '-23'>('off')
   const [settingsAt, setSettingsAt] = useState(0)
   /** which action is waiting for a key press in the shortcuts editor */
   const [capture, setCapture] = useState<string | null>(null)
@@ -970,6 +972,7 @@ export default function App() {
         dither?: WavDither
         container?: ExportContainer
         range?: { from: number; to: number }
+        lufs?: number | null
       },
     ) => {
       if (!window.linha) {
@@ -987,6 +990,7 @@ export default function App() {
       const target = opts?.container ?? container
       const format = opts?.format ?? wavFormat
       const dither = opts?.dither ?? wavDither
+      const lufs = opts?.lufs ?? (lufsTarget === 'off' ? null : Number(lufsTarget))
       if (target !== 'wav' && target !== 'flac' && !encoders[target]) {
         say(`Sem encoder ${target.toUpperCase()} neste ffmpeg — exporte WAV ou FLAC.`, true)
         return
@@ -1010,6 +1014,7 @@ export default function App() {
           tail: range ? 0.02 : 0.2,
           scope: { type: 'mix' },
         })
+        const norm = lufs == null ? null : normalizeBuffer(rendered, lufs)
         let bytes = encodeWav(rendered, {
           format: target !== 'wav' && format === '32f' ? '24' : format,
           dither,
@@ -1036,6 +1041,9 @@ export default function App() {
             `${containerLabel(target)} · fonte ${FORMAT_LABEL[format]}${dither === 'tpdf' && format !== '32f' ? ' + dither' : ''}` +
               `${range ? ` · trecho ${range.from.toFixed(2)}–${range.to.toFixed(2)} s` : ''} · ` +
               `${size} · pico ${(20 * Math.log10(Math.max(1e-6, peak))).toFixed(1)} dB · ` +
+              (norm
+                ? `LUFS ${norm.measured.toFixed(1)} → ${norm.achieved.toFixed(1)} (ganho ${norm.appliedDb >= 0 ? '+' : ''}${norm.appliedDb.toFixed(1)} dB${norm.limited ? ', limitado pelo teto' : ''}) · `
+                : '') +
               `render ${secs.toFixed(2)} s para ${rendered.duration.toFixed(2)} s`,
           )
         }
@@ -1045,7 +1053,7 @@ export default function App() {
         busy.current = false
       }
     },
-    [container, encoders, engine, exportRange, say, wavDither, wavFormat],
+    [container, encoders, engine, exportRange, lufsTarget, say, wavDither, wavFormat],
   )
 
   const exportStems = useCallback(
@@ -1091,6 +1099,8 @@ export default function App() {
             scope: { type: 'track', trackId: track.id },
           })
           const safe = track.name.replace(/[\\/:*?"<>|]/g, '-')
+          const lufs = lufsTarget === 'off' ? null : Number(lufsTarget)
+          if (lufs != null) normalizeBuffer(rendered, lufs)
           let bytes = encodeWav(rendered, {
             format: container !== 'wav' && format === '32f' ? '24' : format,
             dither,
@@ -1131,7 +1141,7 @@ export default function App() {
         busy.current = false
       }
     },
-    [container, encoders, engine, exportRange, project.name, project.tracks, say, wavDither, wavFormat],
+    [container, encoders, engine, exportRange, lufsTarget, project.name, project.tracks, say, wavDither, wavFormat],
   )
 
   /* --------------------------------------------------------------- session */
@@ -2988,6 +2998,15 @@ export default function App() {
                     <option value="all">música inteira</option>
                     <option value="loop">só o loop</option>
                     <option value="punch">só o punch</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="caps">loudness</span>
+                  <select value={lufsTarget} onChange={(e) => setLufsTarget(e.target.value as 'off' | '-14' | '-16' | '-23')}>
+                    <option value="off">sem normalizar</option>
+                    <option value="-14">-14 LUFS (streaming)</option>
+                    <option value="-16">-16 LUFS (podcast)</option>
+                    <option value="-23">-23 LUFS (EBU R128)</option>
                   </select>
                 </label>
                 <label>
