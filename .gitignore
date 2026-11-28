@@ -3,3 +3,12 @@ dist/
 release/
 *.log
 .DS_Store
+
+# Demucs sidecar build outputs
+.sidecar-venv/
+build/sidecar-dist/
+build/sidecar-work/
+resources/linha-sep/*
+!resources/linha-sep/.gitkeep
+__pycache__/
+*.pyc

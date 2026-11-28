@@ -21,14 +21,34 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
+      - name: Setup Python (sidecar)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: python/requirements-sidecar.txt
+
+      - name: Cache PyInstaller build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/torch
+          key: sidecar-linux-${{ hashFiles('python/requirements-sidecar.txt', 'python/linha-sep.spec') }}
+
       - name: Install system dependencies for RPM/DEB
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm fakeroot dpkg ruby
-          which rpmbuild && rpmbuild --version || echo "rpmbuild not found"
 
-      - name: Install dependencies
+      - name: Install node dependencies
         run: npm ci
+
+      - name: Build Demucs sidecar (Linux)
+        run: bash scripts/build-sidecar.sh
+
+      - name: Verify sidecar is bundled
+        run: test -x resources/linha-sep/linha-sep && echo "sidecar ok"
 
       - name: Build Linux packages
         run: npm run dist:linux
@@ -55,8 +75,29 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
-      - name: Install dependencies
+      - name: Setup Python (sidecar)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: python/requirements-sidecar.txt
+
+      - name: Cache PyInstaller build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\pip\Cache
+            ~\.cache\torch
+          key: sidecar-windows-${{ hashFiles('python/requirements-sidecar.txt', 'python/linha-sep.spec') }}
+
+      - name: Install node dependencies
         run: npm ci
+
+      - name: Build Demucs sidecar (Windows)
+        run: powershell -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1
+
+      - name: Verify sidecar is bundled
+        run: if (-not (Test-Path "resources/linha-sep/linha-sep.exe")) { throw "sidecar missing" }
 
       - name: Build Windows packages
         run: npm run dist:win

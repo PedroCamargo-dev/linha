@@ -1,0 +1,8 @@
+# Runtime frozen into the linha-sep sidecar.
+# CPU-only PyTorch on purpose: works everywhere and keeps the bundle ~600MB.
+# Users with an NVIDIA GPU can still get CUDA acceleration by setting
+# LINHA_PYTHON to a full python+demucs install (the app prefers the sidecar
+# only when it exists in resources/linha-sep/).
+demucs==4.0.1
+torch==2.4.1
+torchaudio==2.4.1

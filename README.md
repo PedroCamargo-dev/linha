@@ -35,23 +35,23 @@ O Linha é uma estação de trabalho de áudio digital (DAW) open-source focada 
 
 ```bash
 # Baixe o AppImage
-wget https://github.com/PedroCamargo-dev/linha/releases/latest/download/Linha-0.1.1.AppImage
+wget https://github.com/PedroCamargo-dev/linha/releases/latest/download/Linha-0.2.0.AppImage
 
 # Torne executável
-chmod +x Linha-0.1.1.AppImage
+chmod +x Linha-0.2.0.AppImage
 
 # Execute
-./Linha-0.1.1.AppImage
+./Linha-0.2.0.AppImage
 ```
 
 #### Debian/Ubuntu (.deb)
 
 ```bash
 # Baixe o pacote
-wget https://github.com/PedroCamargo-dev/linha/releases/latest/download/linha_0.1.1_amd64.deb
+wget https://github.com/PedroCamargo-dev/linha/releases/latest/download/linha_0.2.0_amd64.deb
 
 # Instale
-sudo dpkg -i linha_0.1.1_amd64.deb
+sudo dpkg -i linha_0.2.0_amd64.deb
 sudo apt-get install -f  # resolve dependências
 
 # Execute
@@ -62,10 +62,10 @@ linha
 
 ```bash
 # Baixe o pacote
-wget https://github.com/PedroCamargo-dev/linha/releases/latest/download/linha-0.1.1.x86_64.rpm
+wget https://github.com/PedroCamargo-dev/linha/releases/latest/download/linha-0.2.0.x86_64.rpm
 
 # Instale
-sudo dnf install linha-0.1.1.x86_64.rpm
+sudo dnf install linha-0.2.0.x86_64.rpm
 
 # Execute
 linha
@@ -82,9 +82,10 @@ linha
 | **Sistema Operacional** | Windows 10 (64-bit) | Ubuntu 20.04+, Fedora 36+, Debian 11+ |
 | **CPU** | Intel Core i3 / AMD Ryzen 3 (2 cores, 2.4 GHz) | Intel Core i3 / AMD Ryzen 3 (2 cores, 2.4 GHz) |
 | **RAM** | 8 GB | 8 GB |
-| **Espaço em Disco** | 2 GB (app + Demucs) | 2 GB (app + Demucs) |
+| **Espaço em Disco** | 2 GB (app + runtime) | 2 GB (app + runtime) |
 | **GPU** | Não requerida (CPU only) | Não requerida (CPU only) |
-| **Python** | 3.8+ (instalado separadamente) | 3.8+ (instalado separadamente) |
+| **Internet** | Necessária na 1ª separação (baixa o modelo ~800 MB) | Necessária na 1ª separação (baixa o modelo ~800 MB) |
+| **Python** | **Não necessário** (embutido no app) | **Não necessário** (embutido no app) |
 
 ### Recomendados
 
@@ -92,9 +93,9 @@ linha
 |------------|---------|-------|
 | **CPU** | Intel Core i5 / AMD Ryzen 5 (4+ cores, 3.0 GHz) | Intel Core i5 / AMD Ryzen 5 (4+ cores, 3.0 GHz) |
 | **RAM** | 16 GB | 16 GB |
-| **Espaço em Disco** | 5 GB (app + Demucs + cache de modelos) | 5 GB (app + Demucs + cache de modelos) |
-| **GPU** | NVIDIA GTX 1060+ (aceleração CUDA) | NVIDIA GTX 1060+ (aceleração CUDA) |
-| **Python** | 3.9+ com PyTorch CUDA | 3.9+ com PyTorch CUDA |
+| **Espaço em Disco** | 5 GB (app + runtime + cache de modelos) | 5 GB (app + runtime + cache de modelos) |
+| **GPU** | NVIDIA GTX 1060+ (aceleração CUDA opcional) | NVIDIA GTX 1060+ (aceleração CUDA opcional) |
+| **Python** | **Não necessário** (embutido no app) | **Não necessário** (embutido no app) |
 
 ### Performance de Separação
 
@@ -106,46 +107,44 @@ linha
 
 ---
 
-## 🔧 Configuração do Demucs
+## 🔧 O Demucs já vem embutido
 
-O Linha usa o [Demucs](https://github.com/facebookresearch/demucs) como motor de separação. Você precisa instalá-lo separadamente:
+**Não é preciso instalar Python, PyTorch nem Demucs.** Todo o motor de separação é empacotado junto com o app (sidecar `linha-sep`), então basta instalar o Linha e usar.
 
-### Windows
+### Primeira separação (baixa o modelo)
 
-```bash
-# Instale Python 3.8+ de python.org
-# Depois execute:
-pip install demucs torch torchvision torchaudio
-```
+Na **primeira vez** que você clicar em "Separar", o Linha baixa automaticamente o modelo de IA para a pasta de cache do usuário:
 
-### Linux
+- Tamanho: **~800 MB** (modelo `htdemucs_6s`)
+- Requer **internet apenas nessa primeira vez**
+- Fica salvo localmente (`~/.cache/torch` no Linux, `%USERPROFILE%\.cache\torch` no Windows) e é reutilizado nas próximas separações
 
-```bash
-# Ubuntu/Debian
-sudo apt install python3 python3-pip
-pip3 install demucs torch torchvision torchaudio
+> ⚠️ **Atenção:** sem internet na primeira separação, a operação falha. As separações seguintes funcionam 100% offline.
 
-# Fedora
-sudo dnf install python3 python3-pip
-pip3 install demucs torch torchvision torchaudio
-```
+### Aceleração por GPU (opcional, avançado)
 
-### Com Aceleração GPU (NVIDIA)
-
-Se você tem uma GPU NVIDIA, instale o PyTorch com suporte CUDA para separação muito mais rápida:
+O build oficial usa **PyTorch CPU-only** para funcionar em qualquer máquina. Se você tem uma GPU NVIDIA e quer separação muito mais rápida, pode apontar o Linha para uma instalação própria do Demucs com CUDA:
 
 ```bash
-# Substitua cu118 pela versão do seu CUDA (cu117, cu118, cu121)
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+# 1) Instale o Demucs com CUDA numa venv
+python3 -m venv ~/.linha-cuda
+source ~/.linha-cuda/bin/activate
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
 pip install demucs
+
+# 2) Aponte o Linha para esse Python
+export LINHA_PYTHON=~/.linha-cuda/bin/python
+./Linha-0.2.0.AppImage
 ```
+
+Com `LINHA_PYTHON` definido, o app prioriza esse interpretador em vez do sidecar embutido.
 
 ### Verificação
 
-Após instalar o Demucs, abra o Linha. Na tela inicial, você verá:
+Ao abrir o Linha, a tela inicial mostra o status do motor:
 
-- ✅ **Demucs encontrado** - tudo pronto para usar
-- ❌ **Demucs não encontrado** - siga as instruções na tela para instalar
+- ✅ **Demucs encontrado** - sidecar embutido carregado, tudo pronto
+- ❌ **Demucs não encontrado** - sidecar ausente (build incorreto); reinstale o app
 
 ---
 
@@ -193,17 +192,25 @@ Após instalar o Demucs, abra o Linha. Na tela inicial, você verá:
 
 ### "Demucs não encontrado"
 
-Certifique-se de que o Python está no PATH e o Demucs está instalado:
+Esse erro indica que o sidecar embutido não foi encontrado — normalmente por um build empacotado incorretamente. Verifique se existe:
 
 ```bash
-python3 -c "import demucs; print(demucs.__version__)"
+# Linux (dentro do AppImage extraído ou do pacote instalado)
+ls /opt/Linha/resources/linha-sep/
+
+# Windows
+dir "C:\Program Files\Linha\resources\linha-sep"
 ```
 
-Se der erro, reinstale:
+Se a pasta estiver vazia, reinstale o app com o pacote oficial mais recente da [página de releases](https://github.com/PedroCamargo-dev/linha/releases). Como alternativa temporária, instale o Demucs manualmente e use `LINHA_PYTHON` (veja a seção de aceleração por GPU).
 
-```bash
-pip install --upgrade demucs
-```
+### A primeira separação falha / trava em 0%
+
+A primeira execução baixa ~800 MB do modelo. Verifique:
+
+- Conexão com internet ativa
+- Espaço livre em disco (mínimo 1 GB adicional temporário)
+- Firewall/proxy não bloqueando `download.pytorch.org` e `dl.fbaipublicfiles.com`
 
 ### Separação muito lenta
 
@@ -250,18 +257,38 @@ Isso inicia o Vite (frontend) e Electron (backend) em modo hot-reload.
 
 ### Build Local
 
+Para gerar pacotes com o Demucs **embutido**, primeiro construa o sidecar (precisa de Python 3.9+):
+
+```bash
+# Linux/macOS — instala torch CPU + demucs numa venv e gera resources/linha-sep/linha-sep
+npm run build:sidecar
+
+# Windows — idem, gera resources/linha-sep/linha-sep.exe
+npm run build:sidecar:win
+```
+
+Depois empacote normalmente:
+
 ```bash
 # Linux
 npm run dist:linux
 
 # Windows
 npm run dist:win
-
-# macOS (em breve)
-npm run dist:mac
 ```
 
-Os pacotes são gerados em `release/`.
+Os pacotes são gerados em `release/`. O `electron-builder` copia `resources/linha-sep/` para dentro do app via `extraResources`, então o binário precisa existir **antes** do `dist:*`.
+
+> 💡 No CI (`.github/workflows/build.yml`) o sidecar é construído automaticamente em cada plataforma antes do empacotamento — você não precisa fazer nada além de criar a tag.
+
+#### Estrutura do sidecar
+
+| Arquivo | Papel |
+|---------|-------|
+| `python/linha-sep.py` | Entrypoint congelado; imita `python -c` e `python -m demucs` |
+| `python/linha-sep.spec` | Spec do PyInstaller (coleta demucs, torch, julius, etc.) |
+| `python/requirements-sidecar.txt` | Versões pinadas (demucs + torch CPU) |
+| `scripts/build-sidecar.sh` / `.ps1` | Build + cópia para `resources/linha-sep/` |
 
 ---
 

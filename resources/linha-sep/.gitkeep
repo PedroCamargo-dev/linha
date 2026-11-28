@@ -1,0 +1,3 @@
+# The PyInstaller sidecar (linha-sep / linha-sep.exe) is built into this
+# directory by scripts/build-sidecar.sh (or .ps1) and by CI before packaging.
+# It is intentionally not committed to git.
