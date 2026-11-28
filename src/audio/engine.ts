@@ -6,6 +6,12 @@ import { scheduleAudioClip } from '../lib/clip'
 import { reaches } from '../lib/routing'
 import { envelopeValueAt } from '../lib/envelope'
 import { beatTicks } from '../lib/tempo'
+import {
+  createSidechainNode,
+  DEFAULT_COMPRESSOR,
+  ensureSidechainModule,
+  setSidechainParams,
+} from '../lib/sidechain'
 
 type Loop = { enabled: boolean; start: number; end: number }
 
@@ -24,6 +30,13 @@ type TrackNodes = {
   gate: GainNode
   /** fader: volume, or the volume envelope when one exists */
   input: GainNode
+  /** insert compressor with a second (detector) input, when the worklet is up */
+  comp?: AudioWorkletNode
+  makeup?: GainNode
+  /** detector source currently wired into the compressor, to avoid double connections */
+  scSource?: AudioNode
+  scFrom?: string | null
+  scPre?: boolean
   pan: StereoPannerNode
   analyser: AnalyserNode
 }
@@ -133,6 +146,10 @@ export class Engine {
   private clickBuffer: AudioBuffer | null = null
   private accentBuffer: AudioBuffer | null = null
   private captureModule: Promise<void> | null = null
+  private sidechainLoading: Promise<void> | null = null
+  private sidechainReady = false
+  /** last gain reduction reported by each compressor, in dB */
+  private reduction = new Map<string, number>()
   private inputStream: MediaStream | null = null
   private inputAnalyser: AnalyserNode | null = null
   private inputSource: MediaStreamAudioSourceNode | null = null
@@ -152,6 +169,62 @@ export class Engine {
     this.master.connect(this.meter)
     this.meter.connect(this.ctx.destination)
     this.buildClicks()
+    // the compressor needs its worklet before a track can use it
+    void this.loadSidechain()
+  }
+
+  /* -------------------------------------------------------- sidechain */
+
+  private loadSidechain(): Promise<void> {
+    if (!this.sidechainLoading) {
+      this.sidechainLoading = ensureSidechainModule(this.ctx)
+        .then(() => {
+          this.sidechainReady = true
+          for (const [id, n] of this.nodes) if (!n.comp) this.attachCompressor(id, n)
+          this.sync(this.state)
+        })
+        .catch((err) => {
+          this.sidechainLoading = null
+          console.warn('compressor indisponível:', err)
+        })
+    }
+    return this.sidechainLoading
+  }
+
+  /** Insert the compressor between the fader and the pan, once per track. */
+  private attachCompressor(id: string, n: TrackNodes) {
+    if (!this.sidechainReady || n.comp) return
+    const comp = createSidechainNode(this.ctx, { ...DEFAULT_COMPRESSOR })
+    const makeup = this.ctx.createGain()
+    n.input.disconnect(n.pan)
+    n.input.connect(comp)
+    comp.connect(makeup)
+    makeup.connect(n.pan)
+    n.comp = comp
+    n.makeup = makeup
+    comp.port.onmessage = (e: MessageEvent) => {
+      const data = e.data as { t?: string; db?: number }
+      if (data?.t === 'gr' && typeof data.db === 'number') this.reduction.set(id, data.db)
+    }
+  }
+
+  private applyCompressor(track: Track, n: TrackNodes) {
+    const comp = track.compressor
+    if (!n.comp) return
+    setSidechainParams(n.comp, comp ?? DEFAULT_COMPRESSOR)
+    const desired = comp?.enabled && comp.from ? this.nodes.get(comp.from) : null
+    const want = desired ? (comp!.preFader ? desired.pre : desired.input) : null
+    if (want !== n.scSource) {
+      try {
+        if (n.scSource && n.comp) n.scSource.disconnect(n.comp)
+      } catch {
+        /* already gone */
+      }
+      if (want && n.comp) want.connect(n.comp, 0, 1)
+      n.scSource = want ?? undefined
+      n.scFrom = comp?.from ?? null
+      n.scPre = comp?.preFader
+    }
   }
 
   /* --------------------------------------------------------- buffers */
@@ -196,12 +269,26 @@ export class Engine {
         analyser.smoothingTimeConstant = 0.6
         pre.connect(gate)
         gate.connect(input)
-        input.connect(pan)
+        if (this.sidechainReady) {
+          const comp = createSidechainNode(this.ctx, t.compressor ?? DEFAULT_COMPRESSOR)
+          const makeup = this.ctx.createGain()
+          input.connect(comp)
+          comp.connect(makeup)
+          makeup.connect(pan)
+          n = { pre, gate, input, comp, makeup, pan, analyser }
+          comp.port.onmessage = (e: MessageEvent) => {
+            const data = e.data as { t?: string; db?: number }
+            if (data?.t === 'gr' && typeof data.db === 'number') this.reduction.set(t.id, data.db)
+          }
+        } else {
+          input.connect(pan)
+          n = { pre, gate, input, pan, analyser }
+        }
         pan.connect(analyser)
         analyser.connect(this.master)
-        n = { pre, gate, input, pan, analyser }
         this.nodes.set(t.id, n)
       }
+      this.applyCompressor(t, n)
       const audible = !t.mute && (!anySolo || t.solo)
       n.gate.gain.setTargetAtTime(audible ? 1 : 0, this.ctx.currentTime, 0.012)
 
@@ -223,9 +310,12 @@ export class Engine {
         n.pre.disconnect()
         n.gate.disconnect()
         n.input.disconnect()
+        n.comp?.disconnect()
+        n.makeup?.disconnect()
         n.pan.disconnect()
         n.analyser.disconnect()
         this.nodes.delete(id)
+        this.reduction.delete(id)
       }
     }
 
@@ -361,6 +451,17 @@ export class Engine {
       startPos: this.startPos,
       startCtxTime: this.startCtxTime,
       now: this.ctx.currentTime,
+    }
+  }
+
+  /** gain reduction currently reported by a track's compressor, in dB */
+  trackCompression(id: string): { enabled: boolean; from: string | null; reductionDb: number } | null {
+    const track = this.state.tracks.find((t) => t.id === id)
+    if (!track) return null
+    return {
+      enabled: !!track.compressor?.enabled,
+      from: track.compressor?.from ?? null,
+      reductionDb: this.reduction.get(id) ?? 0,
     }
   }
 

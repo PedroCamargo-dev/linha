@@ -239,6 +239,33 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F18 — Sidechain — **implementado (compressor com detector externo)**
+
+Web Audio não tem entrada lateral: `DynamicsCompressorNode` só mede o próprio sinal. A
+solução foi um **AudioWorklet** (`src/lib/sidechain.ts`) com duas entradas — 0 = programa,
+1 = detector —, seguidor de envelope com ataque/solta, computador de ganho por
+limiar/razão e aplicação amostra a amostra. Nada é alocado dentro de `process`.
+
+`Track.compressor{enabled,from,preFader,detGain,threshold,ratio,attack,release,makeup}`.
+O nó do compressor fica sempre entre fader e pan (bypass = limiar 0/razão 1), então ligar e
+desligar não muda a topologia nem quebra os envios. O detector vem de `pre` (pré-fader) ou
+`input` (pós) da faixa escolhida. O worklet reporta a redução a cada 8 blocos, mostrada no
+painel.
+
+No render offline todo canal ganha cadeia mesmo quando não é audível — antes, uma fonte
+muda (ou fora do solo) não existia no grafo e o "sidechain" virava autocompressão; o teste
+pegou exatamente isso.
+
+Medido (tom MIDI em 0.1489): com a fonte tocando, redução de **−26,7 dB** (mín.) / −21,5 dB
+(média) e nível em 0.0215; com detector em silêncio (pós-fader, fader da fonte em 0),
+redução **0,0 dB** e nível de volta a **0.1489** — ou seja, o compressor só reage ao detector
+externo. Offline: −21,3 dB sem compressor, −36,8 dB com sidechain, −21,3 dB de novo com o
+detector mudo; o trecho de silêncio do tom fica em silêncio nos dois casos (detector não
+vaza para a saída). Configuração sobrevive a salvar e reabrir.
+
+Falta: janela de lookahead, knee ajustável, gráfico de transferência, sidechain por envio
+com ganho próprio e detector em vários canais.
+
 ### F17 — Render offline, formatos e dither — **implementado**
 
 `src/lib/render.ts` monta o grafo num `OfflineAudioContext` (pré → gate → fader → pan →

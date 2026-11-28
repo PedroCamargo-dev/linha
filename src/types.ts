@@ -89,6 +89,24 @@ export type Envelope = {
   points: AutomationPoint[]
 }
 
+export type Compressor = {
+  enabled: boolean
+  /** detector source: another track's signal, or null to compress itself */
+  from: string | null
+  /** tap before the source fader (usual for ducking) */
+  preFader: boolean
+  /** detector gain, linear */
+  detGain: number
+  /** dBFS */
+  threshold: number
+  ratio: number
+  /** seconds */
+  attack: number
+  release: number
+  /** dB of makeup gain */
+  makeup: number
+}
+
 export type CompRegion = {
   id: string
   /** timeline window where `clipId` is the audible take */
@@ -119,6 +137,8 @@ export type Track = {
   comp?: CompRegion[]
   /** the synth used to play this channel's MIDI clips */
   instrument?: Instrument
+  /** insert compressor; with `from` set, its detector is a sidechain */
+  compressor?: Compressor
   /** which audio input this channel records from (device id) */
   inputId?: string
   /** where the audio came from on disk, when it is still there (re-separation) */
@@ -206,6 +226,7 @@ export type SessionFile = {
       inputId?: string
       sends?: Send[]
       instrument?: Instrument
+      compressor?: Compressor
       clips: Array<{
         id: string
         name: string

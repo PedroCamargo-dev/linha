@@ -128,6 +128,17 @@ A régua aceita mudanças de andamento e de compasso ao longo da música:
 
 Cada marcador começa um **compasso novo**, então a régua nunca acumula resto de batida.
 
+## Sidechain (ducking)
+
+Cada canal tem um **compressor de insert** com detector externo. No painel **C** do canal:
+
+- **detector**: o próprio canal, ou *sidechain de outra faixa*
+- **pré/pós**: o detector escuta a fonte antes ou depois do fader dela
+- **limiar**, **razão**, **ataque**, **solta** e **saída** (makeup)
+
+O sinal do detector **só abre o compressor** — ele não vai para a saída. O medidor no topo
+do painel mostra a redução de ganho em tempo real, e isso vale também no render offline.
+
 ## MIDI e piano roll
 
 `N` cria um clipe MIDI no canal selecionado (ou no último), com 4 compassos a partir do

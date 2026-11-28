@@ -5,6 +5,12 @@ import { DEFAULT_INSTRUMENT } from './midi'
 import { reaches } from './routing'
 import { scheduleNote } from './synth'
 import { slicesFor } from './takes'
+import {
+  createSidechainNode,
+  DEFAULT_COMPRESSOR,
+  ensureSidechainModule,
+  setSidechainParams,
+} from './sidechain'
 
 export type RenderScope = { type: 'mix' } | { type: 'track'; trackId: string }
 
@@ -23,6 +29,7 @@ type Chain = {
   pre: GainNode
   gate: GainNode
   input: GainNode
+  comp: AudioWorkletNode
   pan: StereoPannerNode
 }
 
@@ -56,6 +63,8 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
   const tail = req.tail ?? 0.1
   const seconds = Math.max(0.01, req.duration + tail)
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate)
+  // the insert compressor lives in a worklet, both live and offline
+  await ensureSidechainModule(ctx)
 
   const master = ctx.createGain()
   master.gain.value = 1
@@ -76,19 +85,24 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
     const soloed = track.solo || !!group?.solo
     const audible = !muted && (!anySolo || soloed)
     const isTarget = scope.type === 'track' && scope.trackId === track.id
-    if (scope.type === 'track' && !isTarget) continue
     // a stem of a muted channel would be a silent file; skip it
-    if (scope.type === 'track' && muted) continue
-    if (scope.type === 'mix' && !audible) continue
+    if (scope.type === 'track' && isTarget && muted) continue
+    // Every channel gets a chain even when it is not heard: it may be the
+    // detector of a sidechain or the destination of a send.
+    const toMaster = scope.type === 'track' ? isTarget : audible
 
     const pre = ctx.createGain()
     const gate = ctx.createGain()
     const input = ctx.createGain()
     const pan = ctx.createStereoPanner()
+    const comp = createSidechainNode(ctx, track.compressor ?? DEFAULT_COMPRESSOR)
+    const makeup = ctx.createGain()
     pre.connect(gate)
     gate.connect(input)
-    input.connect(pan)
-    pan.connect(master)
+    input.connect(comp)
+    comp.connect(makeup)
+    makeup.connect(pan)
+    if (toMaster) pan.connect(master)
     gate.gain.value = 1
 
     const volEnv = track.automation?.find((e) => e.param === 'volume')
@@ -96,7 +110,7 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
     applyAutomation(input.gain, volEnv?.points ?? [], track.volume)
     applyAutomation(pan.pan, panEnv?.points ?? [], track.pan)
 
-    chains.set(track.id, { pre, gate, input, pan })
+    chains.set(track.id, { pre, gate, input, comp, pan })
     rendered.push(track)
   }
 
@@ -117,6 +131,17 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
         gain.connect(dst.pre)
       }
     }
+  }
+
+  // sidechain detectors: the source's pre- or post-fader signal feeds input 1
+  for (const track of rendered) {
+    const chain = chains.get(track.id)
+    const comp = track.compressor
+    if (!chain || !comp?.enabled || !comp.from) continue
+    const src = chains.get(comp.from)
+    if (!src) continue
+    setSidechainParams(chain.comp, comp)
+    ;(comp.preFader ? src.pre : src.input).connect(chain.comp, 0, 1)
   }
 
   for (const track of rendered) {

@@ -22,6 +22,7 @@ import { DEFAULT_INSTRUMENT, quantizeNotes } from './lib/midi'
 import type {
   AutomationPoint,
   Clip,
+  Compressor,
   Instrument,
   Project,
   Send,
@@ -34,6 +35,7 @@ import type {
 } from './types'
 import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/wav'
 import { measureBuffer, measureRange, renderProject } from './lib/render'
+import { DEFAULT_COMPRESSOR } from './lib/sidechain'
 import { ACTION_LABELS, DEFAULT_KEYMAP, keyId, normalizeBinding, prettyBinding } from './lib/keymap'
 
 
@@ -1805,6 +1807,38 @@ export default function App() {
 
   const sendPanelTrack = project.tracks.find((t) => t.id === sendsFor)
 
+  const patchCompressor = useCallback(
+    (trackId: string, patch: Partial<Compressor>) => {
+      commit((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id !== trackId
+            ? t
+            : {
+                ...t,
+                compressor: { ...DEFAULT_COMPRESSOR, ...(t.compressor ?? {}), ...patch },
+              },
+        ),
+      }))
+    },
+    [commit],
+  )
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as Record<string, unknown>).__comp = {
+      set: (trackId: string, patch: Partial<Compressor>) => patchCompressor(trackId, patch),
+      state: (trackId: string) =>
+        projectRef.current.tracks.find((t) => t.id === trackId)?.compressor ?? null,
+      meter: (trackId: string) => engine.trackCompression(trackId),
+      setVolume: (trackId: string, volume: number) =>
+        commit((p) => ({
+          ...p,
+          tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, volume } : t)),
+        })),
+    }
+  }, [commit, engine, patchCompressor])
+
   /* -------------------------------------------------------------- scripts */
 
   const refreshScripts = useCallback(async () => {
@@ -2371,6 +2405,7 @@ export default function App() {
           onUpdateTrack={updateTrack}
           onDeleteTrack={deleteTrack}
           onTrackSends={setSendsFor}
+          onTrackComp={setSendsFor}
           autoTrack={autoTrack}
           autoParam={autoParam}
           onAutoClose={() => setAutoTrack(null)}
@@ -2610,8 +2645,8 @@ export default function App() {
       {sendPanelTrack && (
         <>
           <div className="help-backdrop" onPointerDown={() => setSendsFor(null)} />
-          <div className="help sends" role="dialog" aria-label="Envios">
-            <h4>envios · {sendPanelTrack.name}</h4>
+          <div className="help sends" role="dialog" aria-label="Envios e dinâmica">
+            <h4>envios e dinâmica · {sendPanelTrack.name}</h4>
             <p className="scriptnote">
               O sinal desta faixa é copiado para o fader da faixa escolhida. Pós-fader segue o
               volume e o mudo; pré-fader não.
@@ -2682,6 +2717,128 @@ export default function App() {
                   </option>
                 ))}
             </select>
+
+            {(() => {
+              const comp = sendPanelTrack.compressor ?? DEFAULT_COMPRESSOR
+              const live = engine.trackCompression(sendPanelTrack.id)
+              return (
+                <div className="compblock">
+                  <div className="comphead">
+                    <span className="caps">compressor</span>
+                    <button
+                      className={`pretog${comp.enabled ? ' on' : ''}`}
+                      onClick={() => patchCompressor(sendPanelTrack.id, { enabled: !comp.enabled })}
+                      aria-pressed={comp.enabled}
+                    >
+                      {comp.enabled ? 'ligado' : 'desligado'}
+                    </button>
+                    <span className="comprd" title="Redução de ganho no último bloco">
+                      {comp.enabled ? `${(live?.reductionDb ?? 0).toFixed(1)} dB` : '—'}
+                    </span>
+                  </div>
+                  <label className="comprow">
+                    <span className="caps">detector</span>
+                    <select
+                      value={comp.from ?? ''}
+                      onChange={(e) =>
+                        patchCompressor(sendPanelTrack.id, {
+                          from: e.target.value || null,
+                          enabled: comp.enabled || !!e.target.value,
+                        })
+                      }
+                      aria-label="Fonte do detector do compressor"
+                    >
+                      <option value="">o próprio canal</option>
+                      {project.tracks
+                        .filter((t) => t.id !== sendPanelTrack.id)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            sidechain de {t.name}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      className={`pretog${comp.preFader ? ' on' : ''}`}
+                      onClick={() => patchCompressor(sendPanelTrack.id, { preFader: !comp.preFader })}
+                      title="Ponto de escuta do detector: antes ou depois do fader da fonte"
+                      disabled={!comp.from}
+                    >
+                      {comp.preFader ? 'pré' : 'pós'}
+                    </button>
+                  </label>
+                  <label className="comprow">
+                    <span className="caps">limiar</span>
+                    <input
+                      type="range"
+                      min={-60}
+                      max={0}
+                      step={0.5}
+                      value={comp.threshold}
+                      onChange={(e) => patchCompressor(sendPanelTrack.id, { threshold: Number(e.target.value) })}
+                      aria-label="Limiar do compressor em dB"
+                    />
+                    <span className="db">{comp.threshold.toFixed(1)} dB</span>
+                  </label>
+                  <label className="comprow">
+                    <span className="caps">razão</span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={20}
+                      step={0.1}
+                      value={comp.ratio}
+                      onChange={(e) => patchCompressor(sendPanelTrack.id, { ratio: Number(e.target.value) })}
+                      aria-label="Razão do compressor"
+                    />
+                    <span className="db">{comp.ratio.toFixed(1)}:1</span>
+                  </label>
+                  <label className="comprow">
+                    <span className="caps">ataque</span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={200}
+                      step={1}
+                      value={Math.round(comp.attack * 1000)}
+                      onChange={(e) => patchCompressor(sendPanelTrack.id, { attack: Number(e.target.value) / 1000 })}
+                      aria-label="Ataque em milissegundos"
+                    />
+                    <span className="db">{Math.round(comp.attack * 1000)} ms</span>
+                  </label>
+                  <label className="comprow">
+                    <span className="caps">solta</span>
+                    <input
+                      type="range"
+                      min={20}
+                      max={1000}
+                      step={10}
+                      value={Math.round(comp.release * 1000)}
+                      onChange={(e) => patchCompressor(sendPanelTrack.id, { release: Number(e.target.value) / 1000 })}
+                      aria-label="Release em milissegundos"
+                    />
+                    <span className="db">{Math.round(comp.release * 1000)} ms</span>
+                  </label>
+                  <label className="comprow">
+                    <span className="caps">saída</span>
+                    <input
+                      type="range"
+                      min={-12}
+                      max={24}
+                      step={0.5}
+                      value={comp.makeup}
+                      onChange={(e) => patchCompressor(sendPanelTrack.id, { makeup: Number(e.target.value) })}
+                      aria-label="Ganho de compensação em dB"
+                    />
+                    <span className="db">{comp.makeup > 0 ? '+' : ''}{comp.makeup.toFixed(1)} dB</span>
+                  </label>
+                  <span className="compnote">
+                    {comp.from
+                      ? 'O sinal do detector só abre o compressor: ele não vai para a saída.'
+                      : 'Sem fonte externa, o compressor escuta o próprio canal.'}
+                  </span>
+                </div>
+              )
+            })()}
           </div>
         </>
       )}

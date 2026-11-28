@@ -157,6 +157,7 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
       comp: t.comp || [],
       automation: t.automation || [],
       instrument: t.instrument || null,
+      compressor: t.compressor || null,
       clips: (t.clips || []).map((c) => ({
         id: c.id,
         name: c.name,

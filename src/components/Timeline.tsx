@@ -29,6 +29,7 @@ type Props = {
   onUpdateTrack: (id: string, patch: Partial<Track>) => void
   onDeleteTrack: (id: string) => void
   onTrackSends: (id: string) => void
+  onTrackComp: (id: string) => void
   autoTrack: string | null
   autoParam: 'volume' | 'pan'
   onAutoClose: () => void
@@ -86,6 +87,7 @@ export function Timeline(props: Props) {
     onUpdateTrack,
     onDeleteTrack,
     onTrackSends,
+    onTrackComp,
     autoTrack,
     autoParam,
     onAutoClose,
@@ -452,6 +454,7 @@ export function Timeline(props: Props) {
                 onUpdate={(patch) => onUpdateTrack(row.track.id, patch)}
                 onDelete={() => onDeleteTrack(row.track.id)}
                 onSends={() => onTrackSends(row.track.id)}
+                onComp={() => onTrackComp(row.track.id)}
                 onAutomation={() => onAutomationToggle(row.track.id)}
                 autoOpen={autoTrack === row.track.id}
               />

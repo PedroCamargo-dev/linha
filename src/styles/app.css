@@ -2296,3 +2296,69 @@
   color: var(--chalk-3);
   line-height: 1.4;
 }
+
+/* ------------------------------------------------------ compressor block */
+
+.compblock {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.comphead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.comphead .caps {
+  flex: 1;
+}
+.comprd {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  color: var(--c3);
+  min-width: 52px;
+  text-align: right;
+}
+.comprow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 9px;
+  color: var(--chalk-3);
+}
+.comprow .caps {
+  width: 54px;
+  flex: none;
+}
+.comprow input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.comprow .db {
+  width: 58px;
+  text-align: right;
+  color: var(--chalk-2);
+}
+.comprow select {
+  flex: 1;
+  height: 24px;
+  border: 1px solid var(--line);
+  background: var(--board);
+  color: var(--chalk);
+  font-family: inherit;
+  font-size: 10px;
+  padding: 0 4px;
+}
+.comprow .pretog:disabled {
+  opacity: 0.4;
+}
+.compnote {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8px;
+  line-height: 1.5;
+  color: var(--chalk-3);
+}

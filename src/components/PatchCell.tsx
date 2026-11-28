@@ -13,6 +13,7 @@ type Props = {
   onUpdate: (patch: Partial<Track>) => void
   onDelete: () => void
   onSends: () => void
+  onComp: () => void
   onAutomation: () => void
   autoOpen: boolean
 }
@@ -27,6 +28,7 @@ export function PatchCell({
   onUpdate,
   onDelete,
   onSends,
+  onComp,
   onAutomation,
   autoOpen,
 }: Props) {
@@ -149,6 +151,14 @@ export function PatchCell({
           aria-label={`Envios de ${track.name}`}
         >
           →{track.sends?.length ? track.sends.length : ''}
+        </button>
+        <button
+          className={`sendbtn${track.compressor?.enabled ? ' used' : ''}`}
+          onClick={onComp}
+          title={`Compressor e sidechain de ${track.name}`}
+          aria-label={`Compressor de ${track.name}`}
+        >
+          C
         </button>
       </label>
     </div>
