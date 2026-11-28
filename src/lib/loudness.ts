@@ -130,6 +130,121 @@ export function integratedLoudness(
   return -0.691 + 10 * Math.log10(Math.max(energy, 1e-12))
 }
 
+/**
+ * Short-term loudness (3 s, 100 ms steps) and the EBU Tech 3342 loudness
+ * range: 10th and 95th percentile of the gated short-term values.
+ */
+export function shortTermLoudness(
+  channels: Float32Array[],
+  sampleRate: number,
+  weights: number[] = channelWeights(channels.length),
+): number[] {
+  if (!channels.length) return []
+  const filtered = channels.map((c) => kWeightChannel(c, sampleRate))
+  const blocks = blocksOf(filtered, sampleRate, weights)
+  // 400 ms blocks with a 100 ms hop: a 3 s window is 30 of them
+  const window = Math.round(3 / HOP)
+  if (blocks.length < window) return []
+  const out: number[] = []
+  for (let end = window; end <= blocks.length; end++) {
+    let energy = 0
+    for (let i = end - window; i < end; i++) energy += blocks[i].energy
+    energy /= window
+    out.push(-0.691 + 10 * Math.log10(Math.max(energy, 1e-12)))
+  }
+  return out
+}
+
+export function loudnessRange(
+  channels: Float32Array[],
+  sampleRate: number,
+  weights: number[] = channelWeights(channels.length),
+): number {
+  const st = shortTermLoudness(channels, sampleRate, weights)
+  const absolute = st.filter((v) => v > -70)
+  if (absolute.length < 2) return 0
+  const ungated = absolute.reduce((a, b) => a + b, 0) / absolute.length
+  const gate = ungated - 20
+  const gated = absolute.filter((v) => v > gate).sort((a, b) => a - b)
+  if (gated.length < 2) return 0
+  const percentile = (p: number) => {
+    const pos = ((gated.length - 1) * p) / 100
+    const lo = Math.floor(pos)
+    const hi = Math.ceil(pos)
+    if (lo === hi) return gated[lo]
+    return gated[lo] + (gated[hi] - gated[lo]) * (pos - lo)
+  }
+  return percentile(95) - percentile(10)
+}
+
+const PHASES = 4
+// odd length, so phase 0 is exactly the sample and the other phases are the
+// quarter-sample offsets (an even length would add a half-sample delay)
+const TAPS = 15
+
+/** Polyphase windowed-sinc interpolation filters, one per 1/4 sample phase. */
+function interpolationFilters(): Float64Array[] {
+  const filters: Float64Array[] = []
+  for (let p = 0; p < PHASES; p++) {
+    const h = new Float64Array(TAPS)
+    let sum = 0
+    for (let k = 0; k < TAPS; k++) {
+      const t = k - (TAPS - 1) / 2 + p / PHASES
+      const s = t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t)
+      const w =
+        0.42 -
+        0.5 * Math.cos((2 * Math.PI * k) / (TAPS - 1)) +
+        0.08 * Math.cos((4 * Math.PI * k) / (TAPS - 1))
+      h[k] = s * w
+      sum += h[k]
+    }
+    for (let k = 0; k < TAPS; k++) h[k] /= sum
+    filters.push(h)
+  }
+  return filters
+}
+
+let FILTERS: Float64Array[] | null = null
+
+/**
+ * True peak in dBTP: the signal is interpolated 4x with a polyphase windowed
+ * sinc, so peaks that fall between samples are counted. Sample peak alone
+ * under-reports by up to ~3 dB on bright material.
+ */
+export function truePeakDb(channels: Float32Array[]): number {
+  if (!channels.length) return -Infinity
+  if (!FILTERS) FILTERS = interpolationFilters()
+  let peak = 0
+  for (const data of channels) {
+    for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]))
+    for (let i = TAPS - 1; i < data.length; i++) {
+      for (let p = 0; p < PHASES; p++) {
+        const h = FILTERS[p]
+        let acc = 0
+        for (let k = 0; k < TAPS; k++) acc += data[i - k] * h[k]
+        const v = Math.abs(acc)
+        if (v > peak) peak = v
+      }
+    }
+  }
+  return peak > 0 ? 20 * Math.log10(peak) : -Infinity
+}
+
+export type LoudnessReport = {
+  integrated: number
+  lra: number
+  truePeak: number
+}
+
+export function analyzeLoudness(channels: Float32Array[], sampleRate: number): LoudnessReport {
+  const weights = channelWeights(channels.length)
+  return {
+    integrated: integratedLoudness(channels, sampleRate, weights),
+    lra: loudnessRange(channels, sampleRate, weights),
+    truePeak: truePeakDb(channels),
+  }
+}
+
 export type NormalizeResult = {
   measured: number
   /** gain the target asked for */

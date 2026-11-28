@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { channelWeights, integratedLoudness, kWeighting, normalizeBuffer } from './loudness'
+import {
+  channelWeights,
+  integratedLoudness,
+  kWeighting,
+  loudnessRange,
+  normalizeBuffer,
+  truePeakDb,
+} from './loudness'
 
 const SR = 48000
 
@@ -99,5 +106,59 @@ describe('normalization', () => {
     const res = normalizeBuffer(fakeBuffer(channels), before)
     expect(res.appliedDb).toBeCloseTo(0, 1)
     expect(res.achieved).toBeCloseTo(before, 1)
+  })
+})
+
+describe('true peak', () => {
+  it('is close to the sample peak for a mid-frequency sine', () => {
+    const channels = tone(0.5, 2, 1000, 1)
+    const samplePeak = 20 * Math.log10(0.5)
+    const tp = truePeakDb(channels)
+    expect(tp).toBeGreaterThan(samplePeak - 0.2)
+    expect(tp).toBeLessThan(samplePeak + 0.6)
+  })
+
+  it('finds inter-sample peaks that the samples miss', () => {
+    // fs/4 sine with a 45 degree phase: every sample lands at A/sqrt(2), so the
+    // sample peak under-reads by 3 dB while the true peak is A
+    const amp = 0.9
+    const n = SR
+    const data = new Float32Array(n)
+    for (let i = 0; i < n; i++) data[i] = amp * Math.sin((2 * Math.PI * (SR / 4) * i) / SR + Math.PI / 4)
+    let samplePeak = 0
+    for (const v of data) samplePeak = Math.max(samplePeak, Math.abs(v))
+    const tp = truePeakDb([data])
+    const sampleDb = 20 * Math.log10(samplePeak)
+    // the 45 degree phase puts every sample at A/sqrt(2): the true peak is A
+    expect(tp).toBeGreaterThan(sampleDb + 2.4)
+    expect(tp).toBeLessThan(sampleDb + 3.4)
+    expect(tp).toBeCloseTo(20 * Math.log10(amp), 1)
+  })
+
+  it('is -Infinity for silence', () => {
+    expect(truePeakDb([new Float32Array(4800)])).toBe(-Infinity)
+  })
+})
+
+describe('loudness range', () => {
+  it('is near zero for a steady tone', () => {
+    expect(loudnessRange(tone(0.1, 6), SR)).toBeLessThan(0.5)
+  })
+
+  it('grows when the level changes', () => {
+    const n = SR * 8
+    const data = new Float32Array(n)
+    for (let i = 0; i < n; i++) {
+      const amp = i < SR * 4 ? 0.3 : 0.03
+      data[i] = amp * Math.sin((2 * Math.PI * 1000 * i) / SR)
+    }
+    const lra = loudnessRange([data], SR)
+    // 20 dB of level change over the second half
+    expect(lra).toBeGreaterThan(5)
+    expect(lra).toBeLessThan(25)
+  })
+
+  it('returns zero when there is not enough material', () => {
+    expect(loudnessRange(tone(0.1, 1), SR)).toBe(0)
   })
 })

@@ -239,6 +239,30 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F31 — True peak e LRA — **implementado**
+
+`truePeakDb` interpola 4× com um sinc janelado polifásico (15 taps, comprimento ímpar para a
+fase 0 ser exatamente a amostra) e devolve dBTP; `loudnessRange` monta a loudness de curto
+prazo (janela de 3 s = 30 blocos de 400 ms com salto de 100 ms), aplica os gates −70 e −20 LU
+e tira os percentis 10/95. `analyzeLoudness` junta integrado, LRA e TP, e o relatório de
+exportação passou a mostrar os três.
+
+Medido contra `ffmpeg -af ebur128=peak=true` no mesmo arquivo:
+
+| arquivo | nosso I | ffmpeg I | nosso TP | ffmpeg TPK | nosso LRA | ffmpeg LRA |
+|---|---|---|---|---|---|---|
+| demo 0–8 s | −15,92 | −15,9 | −3,38 | −3,3 | 0,86 | 0,8 |
+| seno fs/4, 45°, A=0,9 | 2,43 | 2,4 | −0,91 | −0,9 | 0,00 | 0,0 |
+| 10 s a −20 dBFS + 10 s a −40 | −20,06 | −20,1 | −20,0 | −20,0 | **20,00** | **20,0** |
+
+O caso fs/4 com fase de 45° é o teste de verdade do oversampling: o pico das amostras é
+−3,92 dBFS e o true peak real é −0,92 dBTP; a medição devolveu −0,91. A primeira versão usava
+15→16 taps (par), o que embutia meio sample de atraso e **perdia** justamente o pico
+inter-amostra (dava −1,60); TAPS ímpar corrigiu.
+
+Falta: true peak com mais taps para material acima de 20 kHz, LRA por canal e relatório no
+arquivo (sidecar) em vez de só no toast.
+
 ### F30 — Perfil de atalhos/tema por projeto — **implementado**
 
 Uma sessão pode trazer o seu próprio `keymap.json`/`theme.json` numa pasta irmã

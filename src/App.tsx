@@ -51,7 +51,7 @@ import { layoutName, layoutOf, panForPair } from './lib/channels'
 import { MidiRecorder, type CapturedNote } from './lib/midiRecorder'
 import { exportRangeOf } from './lib/range'
 import { containerLabel } from './lib/exportFormat'
-import { normalizeBuffer } from './lib/loudness'
+import { analyzeLoudness, normalizeBuffer } from './lib/loudness'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
 import {
   ACTION_LABELS,
@@ -1016,6 +1016,9 @@ export default function App() {
           scope: { type: 'mix' },
         })
         const norm = lufs == null ? null : normalizeBuffer(rendered, lufs)
+        const channels: Float32Array[] = []
+        for (let c = 0; c < rendered.numberOfChannels; c++) channels.push(rendered.getChannelData(c))
+        const report = analyzeLoudness(channels, rendered.sampleRate)
         let bytes = encodeWav(rendered, {
           format: target !== 'wav' && format === '32f' ? '24' : format,
           dither,
@@ -1044,7 +1047,8 @@ export default function App() {
               `${size} · pico ${(20 * Math.log10(Math.max(1e-6, peak))).toFixed(1)} dB · ` +
               (norm
                 ? `LUFS ${norm.measured.toFixed(1)} → ${norm.achieved.toFixed(1)} (ganho ${norm.appliedDb >= 0 ? '+' : ''}${norm.appliedDb.toFixed(1)} dB${norm.limited ? ', limitado pelo teto' : ''}) · `
-                : '') +
+                : `LUFS ${report.integrated.toFixed(1)} · `) +
+              `TP ${report.truePeak.toFixed(1)} dBTP · LRA ${report.lra.toFixed(1)} LU · ` +
               `render ${secs.toFixed(2)} s para ${rendered.duration.toFixed(2)} s`,
           )
         }
@@ -2028,7 +2032,13 @@ export default function App() {
       renderToFile: async (
         p: Project,
         path: string,
-        o: { duration: number; tail?: number; format?: WavFormat; dither?: WavDither } = { duration: 2 },
+        o: {
+          duration: number
+          tail?: number
+          format?: WavFormat
+          dither?: WavDither
+          range?: { from: number; to: number }
+        } = { duration: 2 },
       ) => {
         const buffers = new Map<string, AudioBuffer>()
         for (const t of p.tracks) {
@@ -2043,11 +2053,22 @@ export default function App() {
           sampleRate: engine.ctx.sampleRate,
           duration: o.duration,
           tail: o.tail ?? 0,
+          range: o.range,
           scope: { type: 'mix' },
         })
+        const channels: Float32Array[] = []
+        for (let c = 0; c < rendered.numberOfChannels; c++) channels.push(rendered.getChannelData(c))
+        const report = analyzeLoudness(channels, rendered.sampleRate)
         const bytes = encodeWav(rendered, { format: o.format ?? '32f', dither: o.dither ?? 'none' })
         await window.linha?.audio.export({ bytes, name: 'render', path })
-        return { seconds: rendered.duration, peak: measureBuffer(rendered).peak, frames: rendered.length }
+        return {
+          seconds: rendered.duration,
+          peak: measureBuffer(rendered).peak,
+          frames: rendered.length,
+          lufs: report.integrated,
+          lra: report.lra,
+          truePeak: report.truePeak,
+        }
       },
 
       /** render any project object and report level windows, for verification */
