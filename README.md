@@ -320,6 +320,10 @@ idênticos:
 - render offline de 200 faixas: 4 s de música em **0,92 s** (4,3× o tempo real); 500 faixas
   em 2 s: 1,22 s (1,6×)
 - latência reportada pelo navegador: `baseLatency` 10,7 ms, `outputLatency` 32 ms
+- **contador de falhas**: o rodapé mostra "sem falhas" ou o número de vezes em que o relógio
+  de áudio ficou mais de 25 ms atrás do tempo real durante o transporte (é o que o Chromium
+  permite medir; ele não expõe contador de underrun). Medido: 50 e 200 faixas → **0 falhas**
+  em 7,7 s; 500 faixas → **27 falhas** (209/min, atraso máximo 146 ms)
 - o compressor só entra no grafo quando está ligado — antes, 200 worklets ociosos deixavam a
   reprodução a 0,29× do tempo real; sem eles, 1,00×
 

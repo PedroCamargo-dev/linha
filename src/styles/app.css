@@ -2614,3 +2614,11 @@
   font-size: 8px;
   padding: 0 2px;
 }
+
+.health {
+  font-family: 'Azeret Mono', monospace;
+  color: var(--c3);
+}
+.health.bad {
+  color: var(--danger);
+}

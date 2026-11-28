@@ -52,6 +52,7 @@ import { MidiRecorder, type CapturedNote } from './lib/midiRecorder'
 import { exportRangeOf } from './lib/range'
 import { containerLabel } from './lib/exportFormat'
 import { analyzeLoudness, normalizeBuffer } from './lib/loudness'
+import { GlitchMonitor, type HealthReport } from './lib/glitch'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
 import {
   ACTION_LABELS,
@@ -77,6 +78,8 @@ export default function App() {
   const future = useRef<Project[]>([])
   const [histVersion, setHistVersion] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [health, setHealth] = useState<HealthReport>({ glitches: 0, maxLagMs: 0, seconds: 0, perMinute: 0 })
+  const healthMonitor = useRef(new GlitchMonitor(25))
   const [recordingTrack, setRecordingTrack] = useState<string | null>(null)
   const [selectedClip, setSelectedClip] = useState<string | null>(null)
   const [extraSelected, setExtraSelected] = useState<string[]>([])
@@ -275,6 +278,24 @@ export default function App() {
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', onChange)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine])
+
+  /* --------------------------------------------------------------- saúde */
+
+  useEffect(() => {
+    if (!playing) {
+      setHealth(healthMonitor.current.report(performance.now()))
+      return
+    }
+    healthMonitor.current.reset()
+    const id = window.setInterval(() => {
+      healthMonitor.current.push({
+        atMs: performance.now(),
+        ctxTime: engine.ctx.currentTime,
+      })
+      setHealth(healthMonitor.current.report(performance.now()))
+    }, 250)
+    return () => window.clearInterval(id)
+  }, [engine, playing])
 
   /* ------------------------------------------------------------- playhead */
 
@@ -2254,6 +2275,15 @@ export default function App() {
 
   useEffect(() => {
     if (!import.meta.env.DEV) return
+    ;(window as unknown as Record<string, unknown>).__health = {
+      report: () => healthMonitor.current.report(performance.now()),
+      reset: () => healthMonitor.current.reset(),
+      playing: () => engine.playing,
+    }
+  }, [engine])
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
     /** synthetic projects to measure graph build, start latency and render speed */
     ;(window as unknown as Record<string, unknown>).__perf = {
       build: (count = 200, perTrack = 2, seconds = 4) => {
@@ -2308,13 +2338,17 @@ export default function App() {
       play: async (at = 0) => {
         const started = performance.now()
         await engine.play(at)
+        setPlaying(true)
         return {
           ms: Math.round((performance.now() - started) * 100) / 100,
           lead: Math.round((engine.debugTransport().startCtxTime - engine.ctx.currentTime) * 1000) / 1000,
           playing: engine.playing,
         }
       },
-      stop: () => engine.stop(),
+      stop: () => {
+        engine.stop()
+        setPlaying(false)
+      },
       position: () => engine.getPosition(),
       render: async (tracks: Track[], seconds = 4) => {
         const buffers = new Map<string, AudioBuffer>()
@@ -3273,6 +3307,7 @@ export default function App() {
         deviceId={deviceId}
         onDevice={setDeviceId}
         sampleRate={sampleRate}
+        health={health}
         latencyMs={(engine.ctx.baseLatency || 0) * 1000}
         inputOffset={inputOffset}
         calibrating={calibrating}

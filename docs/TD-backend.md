@@ -239,6 +239,22 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F34 — Contador de falhas de áudio — **implementado**
+
+O Chromium não expõe underrun, mas expõe o relógio de áudio. `GlitchMonitor` amostra
+`performance.now()` e `ctx.currentTime` a cada 250 ms e conta episódios em que o relógio de
+áudio ficou mais de 25 ms atrás do tempo de parede — que é o que um dropout provoca. O rodapé
+mostra "sem falhas" ou o número, e `__health.report()` devolve `{glitches, maxLagMs, seconds,
+perMinute}`.
+
+Medido com o projeto sintético, 8 s por caso, página recarregada entre eles: 50 faixas →
+**0 falhas**; 200 faixas → **0 falhas** (repetido, 0 nas duas); 500 faixas → **27 falhas**,
+209/min, atraso máximo 146 ms. Isso dá ao item 1 um número verificável independente do backend
+de áudio.
+
+Falta: contador dentro do worklet (mais preciso que amostrar na thread principal), histórico
+por sessão e um alerta quando passar de um limite.
+
 ### F33 — 5.1 discreto — **implementado**
 
 `channelGroups` descreve o layout por canal em vez de pares genéricos: 5.1 segue a ordem WAV

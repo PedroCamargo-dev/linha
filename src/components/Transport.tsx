@@ -18,6 +18,7 @@ type Props = {
   deviceId: string
   onDevice: (id: string) => void
   sampleRate: number
+  health: { glitches: number; maxLagMs: number; seconds: number; perMinute: number }
   latencyMs: number
   inputOffset: number
   calibrating: boolean
@@ -56,6 +57,7 @@ export function Transport({
   deviceId,
   onDevice,
   sampleRate,
+  health,
   latencyMs,
   inputOffset,
   calibrating,
@@ -236,6 +238,10 @@ export function Transport({
           )}
           <span className="l1">
             {sampleRate ? `${(sampleRate / 1000).toFixed(1)} kHz` : '—'} · {latencyMs.toFixed(1)} ms
+            {' · '}
+            <span className={`health${health.glitches > 0 ? ' bad' : ''}`} title="Falhas de áudio detectadas neste transporte (relógio de áudio atrás do tempo real)">
+              {health.glitches > 0 ? `${health.glitches} falhas` : 'sem falhas'}
+            </span>
           </span>
           <span className="latrow">
             <span className="pl">lat</span>
