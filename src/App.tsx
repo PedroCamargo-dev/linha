@@ -32,7 +32,8 @@ import type {
   TempoPoint,
   Track,
 } from './types'
-import { encodeWav } from './lib/wav'
+import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/wav'
+import { measureBuffer, measureRange, renderProject } from './lib/render'
 import { ACTION_LABELS, DEFAULT_KEYMAP, keyId, normalizeBinding, prettyBinding } from './lib/keymap'
 
 
@@ -86,6 +87,10 @@ export default function App() {
   const [keymap, setKeymap] = useState<Record<string, string>>(DEFAULT_KEYMAP)
   /** which MIDI clip the piano roll is editing */
   const [midiFor, setMidiFor] = useState<{ trackId: string; clipId: string } | null>(null)
+  /** export settings: format, dither and whether the menu is open */
+  const [exportOpen, setExportOpen] = useState(false)
+  const [wavFormat, setWavFormat] = useState<WavFormat>('24')
+  const [wavDither, setWavDither] = useState<WavDither>('tpdf')
   const [settingsAt, setSettingsAt] = useState(0)
   const [autoTrack, setAutoTrack] = useState<string | null>(null)
   const [autoParam, setAutoParam] = useState<'volume' | 'pan'>('volume')
@@ -905,74 +910,64 @@ export default function App() {
 
   /* ---------------------------------------------------------------- export */
 
-  const exportMix = useCallback(async (overridePath?: string) => {
-    if (!window.linha) {
-      say('Exportar acontece no app instalado.', true)
-      return
-    }
-    if (busy.current) return
-    const end = projectDuration(project.tracks)
-    if (!end) {
-      say('Não há áudio para exportar.', true)
-      return
-    }
-    busy.current = true
-    try {
-      const sr = engine.ctx.sampleRate
-      const offline = new OfflineAudioContext(2, Math.ceil((end + 0.2) * sr), sr)
-      const master = offline.createGain()
-      master.gain.value = 1
-      master.connect(offline.destination)
-      const groupOf = useCallback(
-    (t: Track) => (t.group ? project.groups.find((g) => g.id === t.group) : undefined),
-    [project.groups],
-  )
-  const audibleTracks = useMemo(
-    () =>
-      project.tracks.map((t) => {
-        const g = groupOf(t)
-        return g ? { ...t, mute: t.mute || g.mute, solo: t.solo || g.solo } : t
-      }),
-    [groupOf, project.tracks],
-  )
-  const anySolo = audibleTracks.some((t) => t.solo)
-
-      for (const track of project.tracks) {
-        const audible = !track.mute && (!anySolo || track.solo)
-        if (!audible) continue
-        const gain = offline.createGain()
-        gain.gain.value = track.volume
-        const pan = offline.createStereoPanner()
-        pan.pan.value = track.pan
-        gain.connect(pan)
-        pan.connect(master)
-        for (const clip of track.clips) {
-          const buffer = engine.getBuffer(clip.bufferId)
-          if (!buffer) continue
-          const src = offline.createBufferSource()
-          src.buffer = buffer
-          src.connect(gain)
-          src.start(clip.start, clip.offset, clip.duration)
-        }
+  const exportMix = useCallback(
+    async (overridePath?: string, opts?: { format?: WavFormat; dither?: WavDither }) => {
+      if (!window.linha) {
+        say('Exportar acontece no app instalado.', true)
+        return
       }
-
-      const rendered = await offline.startRendering()
-      const bytes = encodeWav(rendered)
-      const res = await window.linha.audio.export({
-        bytes,
-        name: project.name.replace(/[\/]/g, '-'),
-        path: overridePath,
-      })
-      if (res) say(`Mixagem exportada · ${(res.size / 1048576).toFixed(1)} MB`)
-    } catch (err) {
-      say(`Não consegui exportar: ${(err as Error).message}`, true)
-    } finally {
-      busy.current = false
-    }
-  }, [engine, project.name, project.tracks, say])
+      if (busy.current) return
+      const end = projectDuration(project.tracks)
+      if (!end) {
+        say('Não há áudio para exportar.', true)
+        return
+      }
+      const format = opts?.format ?? wavFormat
+      const dither = opts?.dither ?? wavDither
+      busy.current = true
+      try {
+        const buffers = new Map<string, AudioBuffer>()
+        for (const track of project.tracks) {
+          for (const clip of track.clips) {
+            const buffer = engine.getBuffer(clip.bufferId)
+            if (buffer) buffers.set(clip.bufferId, buffer)
+          }
+        }
+        const started = performance.now()
+        const rendered = await renderProject({
+          project: projectRef.current,
+          buffers,
+          sampleRate: engine.ctx.sampleRate,
+          duration: end,
+          tail: 0.2,
+          scope: { type: 'mix' },
+        })
+        const bytes = encodeWav(rendered, { format, dither })
+        const res = await window.linha.audio.export({
+          bytes,
+          name: project.name.replace(/[\/]/g, '-'),
+          path: overridePath,
+        })
+        if (res) {
+          const { peak } = measureBuffer(rendered)
+          const secs = (performance.now() - started) / 1000
+          say(
+            `Mixagem ${FORMAT_LABEL[format]}${dither === 'tpdf' && format !== '32f' ? ' + dither' : ''} · ` +
+              `${(res.size / 1048576).toFixed(1)} MB · pico ${(20 * Math.log10(Math.max(1e-6, peak))).toFixed(1)} dB · ` +
+              `render ${secs.toFixed(2)} s para ${rendered.duration.toFixed(1)} s de áudio`,
+          )
+        }
+      } catch (err) {
+        say(`Não consegui exportar: ${(err as Error).message}`, true)
+      } finally {
+        busy.current = false
+      }
+    },
+    [engine, project.name, project.tracks, say, wavDither, wavFormat],
+  )
 
   const exportStems = useCallback(
-    async (overrideDir?: string) => {
+    async (overrideDir?: string, opts?: { format?: WavFormat; dither?: WavDither }) => {
       if (!window.linha) return
       if (busy.current) return
       const end = projectDuration(project.tracks)
@@ -980,32 +975,37 @@ export default function App() {
         say('Não há áudio para exportar.', true)
         return
       }
+      const format = opts?.format ?? wavFormat
+      const dither = opts?.dither ?? wavDither
       busy.current = true
       try {
-        const sr = engine.ctx.sampleRate
-        const files: Array<{ name: string; bytes: Uint8Array }> = []
-        let index = 0
-        for (const track of project.tracks) {
-          index += 1
-          if (track.mute) continue
-          const offline = new OfflineAudioContext(2, Math.ceil((end + 0.2) * sr), sr)
-          const gain = offline.createGain()
-          gain.gain.value = track.volume
-          const pan = offline.createStereoPanner()
-          pan.pan.value = track.pan
-          gain.connect(pan)
-          pan.connect(offline.destination)
+        const source = projectRef.current
+        const buffers = new Map<string, AudioBuffer>()
+        for (const track of source.tracks) {
           for (const clip of track.clips) {
             const buffer = engine.getBuffer(clip.bufferId)
-            if (!buffer) continue
-            const src = offline.createBufferSource()
-            src.buffer = buffer
-            src.connect(gain)
-            src.start(clip.start, clip.offset, clip.duration)
+            if (buffer) buffers.set(clip.bufferId, buffer)
           }
-          const rendered = await offline.startRendering()
+        }
+        const files: Array<{ name: string; bytes: Uint8Array }> = []
+        let index = 0
+        const started = performance.now()
+        for (const track of source.tracks) {
+          index += 1
+          if (track.mute) continue
+          const rendered = await renderProject({
+            project: source,
+            buffers,
+            sampleRate: engine.ctx.sampleRate,
+            duration: end,
+            tail: 0.15,
+            scope: { type: 'track', trackId: track.id },
+          })
           const safe = track.name.replace(/[\\/:*?"<>|]/g, '-')
-          files.push({ name: `${String(index).padStart(2, '0')} ${safe}`, bytes: encodeWav(rendered) })
+          files.push({
+            name: `${String(index).padStart(2, '0')} ${safe}`,
+            bytes: encodeWav(rendered, { format, dither }),
+          })
         }
         if (!files.length) {
           say('Todos os canais estão mudos.', true)
@@ -1016,14 +1016,20 @@ export default function App() {
           name: project.name,
           dir: overrideDir,
         })
-        if (res) say(`${res.files} stems exportados em ${res.path.split('/').pop()}/`)
+        if (res) {
+          const secs = (performance.now() - started) / 1000
+          say(
+            `${res.files} stems ${FORMAT_LABEL[format]} em ${res.path.split('/').pop()}/ · ` +
+              `render ${secs.toFixed(2)} s`,
+          )
+        }
       } catch (err) {
         say(`Não consegui exportar: ${(err as Error).message}`, true)
       } finally {
         busy.current = false
       }
     },
-    [engine, project.name, project.tracks, say],
+    [engine, project.name, project.tracks, say, wavDither, wavFormat],
   )
 
   /* --------------------------------------------------------------- session */
@@ -1640,6 +1646,44 @@ export default function App() {
 
   useEffect(() => {
     if (!import.meta.env.DEV) return
+    ;(window as unknown as Record<string, unknown>).__export = {
+      mix: (path: string, format: WavFormat, dither: WavDither) => exportMix(path, { format, dither }),
+      stems: (dir: string, format: WavFormat, dither: WavDither) => exportStems(dir, { format, dither }),
+      measure: (buffer: AudioBuffer) => measureBuffer(buffer),
+      /** render any project object and report level windows, for verification */
+      render: async (
+        p: Project,
+        o: { duration: number; tail?: number; segments?: Array<[number, number]> },
+      ) => {
+        const buffers = new Map<string, AudioBuffer>()
+        for (const t of p.tracks) {
+          for (const c of t.clips) {
+            const b = engine.getBuffer(c.bufferId)
+            if (b) buffers.set(c.bufferId, b)
+          }
+        }
+        const rendered = await renderProject({
+          project: p,
+          buffers,
+          sampleRate: engine.ctx.sampleRate,
+          duration: o.duration,
+          tail: o.tail ?? 0.05,
+        })
+        return {
+          seconds: rendered.duration,
+          peak: measureBuffer(rendered).peak,
+          segments: (o.segments ?? []).map(([a, b]) => ({
+            from: a,
+            to: b,
+            db: measureRange(rendered, a, b),
+          })),
+        }
+      },
+    }
+  }, [exportMix, exportStems])
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
     // separate global: the main probe object is rebuilt on every project change
     ;(window as unknown as Record<string, unknown>).__midi = {
       add: addMidiClip,
@@ -2241,17 +2285,62 @@ export default function App() {
           <button className="btn" onClick={openFiles} title="Importar áudio para a sessão">
             Importar
           </button>
-          <button
-            className="btn ghost"
-            onClick={() => void exportMix()}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              void exportStems()
-            }}
-            title="Exportar mixagem em WAV (clique direito: exportar cada canal)"
-          >
-            Exportar
-          </button>
+          <div className="exportwrap">
+            <button
+              className="btn ghost"
+              onClick={() => setExportOpen((v) => !v)}
+              aria-expanded={exportOpen}
+              title="Exportar: formato, dither e lote por canal"
+            >
+              Exportar
+            </button>
+            {exportOpen && (
+              <div className="exportmenu" role="dialog" aria-label="Exportar">
+                <label>
+                  <span className="caps">formato</span>
+                  <select value={wavFormat} onChange={(e) => setWavFormat(e.target.value as WavFormat)}>
+                    <option value="16">16 bits PCM</option>
+                    <option value="24">24 bits PCM</option>
+                    <option value="32f">32 bits float</option>
+                  </select>
+                </label>
+                <label>
+                  <span className="caps">dither</span>
+                  <select
+                    value={wavDither}
+                    onChange={(e) => setWavDither(e.target.value as WavDither)}
+                    disabled={wavFormat === '32f'}
+                  >
+                    <option value="tpdf">TPDF (1 LSB)</option>
+                    <option value="none">nenhum</option>
+                  </select>
+                </label>
+                <div className="expacts">
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      setExportOpen(false)
+                      void exportMix()
+                    }}
+                  >
+                    Mixagem
+                  </button>
+                  <button
+                    className="btn ghost"
+                    onClick={() => {
+                      setExportOpen(false)
+                      void exportStems()
+                    }}
+                  >
+                    Todos os canais
+                  </button>
+                </div>
+                <span className="exphint">
+                  render offline · {wavFormat === '32f' ? 'float não precisa de dither' : wavDither === 'tpdf' ? 'TPDF de 1 LSB' : 'sem dither'}
+                </span>
+              </div>
+            )}
+          </div>
           <button className="btn primary" onClick={() => setSheetOpen(true)}>
             Separar stems
           </button>

@@ -239,6 +239,30 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F17 — Render offline, formatos e dither — **implementado**
+
+`src/lib/render.ts` monta o grafo num `OfflineAudioContext` (pré → gate → fader → pan →
+master), com envios e a mesma guarda de ciclo, automação de volume/pan, e agendas áudio e
+MIDI pelos módulos compartilhados com o motor (`lib/clip.ts`, `lib/synth.ts`, `lib/takes.ts`,
+`lib/envelope.ts`) — o bounce usa o mesmo código do transporte, não uma cópia.
+
+O refactor achou dois bugs reais no comping, agora corrigidos e cobertos por testes:
+um take **mais baixo** nunca podia ser promovido numa região (era sombreado por inteiro), e
+uma sobreposição **parcial** silenciava o take inteiro em vez de só o trecho coberto.
+
+`src/lib/wav.ts` escreve 16/24 bit PCM e 32 bit float, com dither TPDF opcional (dois
+uniformes somados = distribuição triangular, 1 LSB de largura, PRNG determinístico por seed).
+
+Medido: 15,20 s → 0,12–0,16 s de render (arquivos 16/24/32f com 729 600 frames, pico
+−3,42 dB e RMS −16,08 dB nos três); dither na cauda silenciosa dá apenas códigos {−1,0,1},
+25 % das amostras mudadas, 0,5 LSB de RMS, enquanto sem dither é tudo zero; 32f x 24f
+difere no máximo 2,2e−7. Paridade: automação 1→0,05 deu −17,6 dB (0–0,4 s) contra −35,2 dB
+(2,6–3,0 s); envio pré-fader com fader em 0 manteve pico 0,431 e −19,2 dB, o mesmo envio
+pós-fader ficou mudo; um stem só-MIDI tem −24 dB durante as notas e **zero** amostras depois.
+
+Falta: MP3/FLAC/OGG (exigiria encoder nativo), dither com noise shaping, normalização por
+LUFS e export de range (time selection).
+
 ### F16 — MIDI e piano roll — **implementado (mínimo tocável)**
 
 `Clip.kind='midi'` com `notes[{pitch,start,duration,velocity}]` em tempo de clipe, e

@@ -95,8 +95,20 @@ original, então não acumula degradação. 15 s em 75% levam ~2 s para ficarem 
 
 ## Exportar
 
-**Exportar** renderiza a mixagem respeitando mute, solo, ganho e pan, e grava um WAV
-estéreo na taxa do motor.
+**Exportar** abre as opções e renderiza **offline** — mais rápido que o tempo real, sem
+depender do transporte. O grafo é o mesmo da reprodução: mute/solo (com grupos), fader,
+pan, automação, envios pré/pós-fader e clipes de áudio e MIDI, com os mesmos fades e
+crossfades de comp.
+
+- **formato**: 16 bits PCM, 24 bits PCM ou 32 bits float
+- **dither**: TPDF de 1 LSB para 16/24 (float não precisa)
+- **Mixagem**: um arquivo estéreo
+- **Todos os canais**: um arquivo por canal, em lote, na mesma pasta
+
+Medido nesta máquina: 15,2 s de áudio renderizados em **0,12–0,16 s** (~100× o tempo real),
+com pico de −3,42 dB idêntico nos três formatos.
+
+## Atalhos
 
 ## Gravação
 

@@ -1,5 +1,10 @@
 import type { Clip, Instrument, TempoPoint, Track } from '../types'
-import { DEFAULT_INSTRUMENT, midiToFreq } from '../lib/midi'
+import { DEFAULT_INSTRUMENT } from '../lib/midi'
+import { scheduleNote } from '../lib/synth'
+import { slicesFor } from '../lib/takes'
+import { scheduleAudioClip } from '../lib/clip'
+import { reaches } from '../lib/routing'
+import { envelopeValueAt } from '../lib/envelope'
 import { beatTicks } from '../lib/tempo'
 
 type Loop = { enabled: boolean; start: number; end: number }
@@ -23,53 +28,14 @@ type TrackNodes = {
   analyser: AnalyserNode
 }
 
-/** value of an envelope at a given time, linear between points */
-export function envelopeValueAt(points: Array<{ time: number; value: number; curve: 'linear' | 'hold' }>, t: number): number {
-  if (!points.length) return 0
-  const sorted = [...points].sort((a, b) => a.time - b.time)
-  if (t <= sorted[0].time) {
-    // two points at the same instant: the last one wins
-    let value = sorted[0].value
-    for (const p of sorted) {
-      if (p.time !== sorted[0].time) break
-      value = p.value
-    }
-    return value
-  }
-  const last = sorted[sorted.length - 1]
-  if (t >= last.time) return last.value
-  for (let i = 1; i < sorted.length; i++) {
-    const a = sorted[i - 1]
-    const b = sorted[i]
-    if (t <= b.time) {
-      if (b.curve === 'hold') return a.value
-      const span = b.time - a.time
-      if (span <= 0) return b.value
-      const k = (t - a.time) / span
-      return a.value + (b.value - a.value) * k
-    }
-  }
-  return last.value
-}
+export { envelopeValueAt } from '../lib/envelope'
 
 type SendNode = {
   gain: GainNode
   preFader: boolean
 }
 
-/** does `target` already reach `from`? used to refuse feedback loops */
-export function reaches(from: string, target: string, edges: Array<[string, string]>): boolean {
-  const seen = new Set<string>()
-  const stack = [from]
-  while (stack.length) {
-    const cur = stack.pop() as string
-    if (cur === target) return true
-    if (seen.has(cur)) continue
-    seen.add(cur)
-    for (const [a, b] of edges) if (a === cur) stack.push(b)
-  }
-  return false
-}
+export { reaches } from '../lib/routing'
 
 export type Capture = {
   /** resolves with the raw take and the context time its first sample came from */
@@ -615,64 +581,35 @@ export class Engine {
    * and become alternatives for comping. Clips that do not overlap (a MIDI
    * part next to an audio take) all play, and a comp region overrides both.
    */
-  private slicesFor(track: EngineState['tracks'][number]): Array<{
-    clip: Clip
-    from: number
-    to: number
-    compStart: boolean
-    compEnd: boolean
-  }> {
-    const out: Array<{
-      clip: Clip
-      from: number
-      to: number
-      compStart: boolean
-      compEnd: boolean
-    }> = []
-    if (!track.clips.length) return out
+  private slicesFor(track: Track) {
+    return slicesFor(track, XFADE)
+  }
 
-    const regions = [...(track.comp ?? [])].sort((a, b) => a.from - b.from)
-    const overlaps = (a: Clip, b: Clip) =>
-      a.start < b.start + b.duration - 1e-6 && b.start < a.start + a.duration - 1e-6
-    // a clip is shadowed only by a higher take that covers the same passage
-    const shadowed = new Set(
-      track.clips
-        .filter((c) => track.clips.some((o) => o.id !== c.id && o.take > c.take && overlaps(o, c)))
-        .map((c) => c.id),
-    )
-
-    /** A comp region forces one clip; everywhere else the takes rule applies. */
-    const regionOwnerAt = (t: number): string | null => {
-      const r = regions.find((r) => t >= r.from && t < r.to)
-      return r ? r.clipId : null
+  private scheduleClip(
+    clip: Clip,
+    nodes: TrackNodes,
+    fromPos: number,
+    atTime: number,
+    end: number,
+    slice?: { from: number; to: number; compStart: boolean; compEnd: boolean },
+  ) {
+    const buffer = this.buffers.get(clip.bufferId)
+    if (!buffer) return
+    const src = scheduleAudioClip({
+      ctx: this.ctx,
+      dest: nodes.pre,
+      buffer,
+      clip,
+      slice,
+      fromPos,
+      atTime,
+      end,
+    })
+    if (!src) return
+    this.sources.push(src)
+    src.onended = () => {
+      this.sources = this.sources.filter((s) => s !== src)
     }
-
-    for (const clip of track.clips) {
-      const clipStart = clip.start
-      const clipEnd = clip.start + clip.duration
-      const cuts = new Set<number>([clipStart, clipEnd])
-      for (const r of regions) {
-        for (const t of [r.from, r.to]) if (t > clipStart && t < clipEnd) cuts.add(t)
-      }
-      const sorted = [...cuts].sort((a, b) => a - b)
-      for (let i = 0; i < sorted.length - 1; i++) {
-        const a = sorted[i]
-        const b = sorted[i + 1]
-        if (shadowed.has(clip.id)) continue
-        const owner = regionOwnerAt((a + b) / 2)
-        if (owner && owner !== clip.id) continue
-        const startsAtClip = a <= clipStart + 1e-6
-        const endsAtClip = b >= clipEnd - 1e-6
-        out.push({
-          clip,
-          from: startsAtClip ? a : a - XFADE,
-          to: endsAtClip ? b : b + XFADE,
-          compStart: !startsAtClip,
-          compEnd: !endsAtClip,
-        })
-      }
-    }
-    return out
   }
 
   private scheduleWindow(fromPos: number, atTime: number) {
@@ -729,85 +666,17 @@ export class Engine {
 
   /** One oscillator with an attack/release envelope and a low-pass, per note. */
   private playNote(pitch: number, at: number, dur: number, velocity: number, inst: Instrument, nodes: TrackNodes) {
-    const osc = this.ctx.createOscillator()
-    osc.type = inst.wave
-    osc.frequency.value = midiToFreq(pitch)
-
-    const env = this.ctx.createGain()
-    const peak = Math.max(0.0001, inst.gain * Math.max(0.05, Math.min(1, velocity)))
-    const attack = Math.min(inst.attack, dur / 3)
-    const release = Math.min(inst.release, dur / 3)
-    env.gain.setValueAtTime(0, at)
-    env.gain.linearRampToValueAtTime(peak, at + attack)
-    env.gain.setValueAtTime(peak, Math.max(at + attack, at + dur - release))
-    env.gain.linearRampToValueAtTime(0, at + dur)
-
-    const filter = this.ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.value = inst.cutoff
-
-    osc.connect(filter)
-    filter.connect(env)
-    env.connect(nodes.pre)
-    osc.start(at)
-    osc.stop(at + dur + 0.02)
+    const { osc, gain, filter } = scheduleNote(this.ctx, nodes.pre, inst, pitch, at, dur, velocity)
     this.midiSources.push(osc)
     osc.onended = () => {
       try {
         osc.disconnect()
         filter.disconnect()
-        env.disconnect()
+        gain.disconnect()
       } catch {
         /* already gone */
       }
       this.midiSources = this.midiSources.filter((o) => o !== osc)
-    }
-  }
-
-  private scheduleClip(
-    clip: Clip,
-    nodes: TrackNodes,
-    fromPos: number,
-    atTime: number,
-    end: number,
-    slice?: { from: number; to: number; compStart: boolean; compEnd: boolean },
-  ) {
-    const buffer = this.buffers.get(clip.bufferId)
-    if (!buffer) return
-    const clipEnd = slice ? slice.to : clip.start + clip.duration
-    const clipStart = slice ? slice.from : clip.start
-    if (clipEnd <= fromPos || clipStart >= end) return
-
-    const audibleFrom = Math.max(clipStart, fromPos)
-    const audibleTo = Math.min(clipEnd, end)
-    const when = atTime + (audibleFrom - fromPos)
-    if (when < this.ctx.currentTime - 0.02) return
-    const offset = clip.offset + (audibleFrom - clip.start)
-    const duration = audibleTo - audibleFrom
-    if (duration <= 0) return
-
-    const src = this.ctx.createBufferSource()
-    src.buffer = buffer
-    // 4 ms at each end: a cut, a trim or a take seam never clicks
-    const fade = this.ctx.createGain()
-    const t0 = Math.max(when, this.ctx.currentTime)
-    const inLen = Math.min(slice?.compStart ? XFADE : 0.004, duration / 2)
-    const outLen = Math.min(slice?.compEnd ? XFADE : 0.004, duration / 2)
-    fade.gain.setValueAtTime(0, t0)
-    fade.gain.linearRampToValueAtTime(1, t0 + inLen)
-    fade.gain.setValueAtTime(1, Math.max(t0 + inLen, t0 + duration - outLen))
-    fade.gain.linearRampToValueAtTime(0, t0 + duration)
-    src.connect(fade)
-    fade.connect(nodes.pre)
-    src.start(t0, offset, duration)
-    this.sources.push(src)
-    src.onended = () => {
-      try {
-        fade.disconnect()
-      } catch {
-        /* already gone */
-      }
-      this.sources = this.sources.filter((s) => s !== src)
     }
   }
 
