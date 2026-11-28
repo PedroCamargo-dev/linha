@@ -65,6 +65,7 @@ export function newTrack(opts: {
     source: opts.source,
     sourcePath: opts.sourcePath,
     inputId: opts.inputId,
+    sends: [],
     stem: opts.name,
     clips: [],
   }

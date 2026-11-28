@@ -10,9 +10,31 @@ export type EngineState = {
 }
 
 type TrackNodes = {
+  /** split point before the fader: sources and pre-fader sends connect here */
+  pre: GainNode
+  /** fader: volume, mute and solo land here */
   input: GainNode
   pan: StereoPannerNode
   analyser: AnalyserNode
+}
+
+type SendNode = {
+  gain: GainNode
+  preFader: boolean
+}
+
+/** does `target` already reach `from`? used to refuse feedback loops */
+export function reaches(from: string, target: string, edges: Array<[string, string]>): boolean {
+  const seen = new Set<string>()
+  const stack = [from]
+  while (stack.length) {
+    const cur = stack.pop() as string
+    if (cur === target) return true
+    if (seen.has(cur)) continue
+    seen.add(cur)
+    for (const [a, b] of edges) if (a === cur) stack.push(b)
+  }
+  return false
 }
 
 export type Capture = {
@@ -77,6 +99,7 @@ export class Engine {
   master: GainNode
   meter: AnalyserNode
   private nodes = new Map<string, TrackNodes>()
+  private sendNodes = new Map<string, SendNode>()
   private buffers = new Map<string, AudioBuffer>()
   private sources: AudioBufferSourceNode[] = []
   private clicks: AudioBufferSourceNode[] = []
@@ -156,15 +179,18 @@ export class Engine {
     for (const t of state.tracks) {
       let n = this.nodes.get(t.id)
       if (!n) {
+        const pre = this.ctx.createGain()
+        pre.gain.value = 1
         const input = this.ctx.createGain()
         const pan = this.ctx.createStereoPanner()
         const analyser = this.ctx.createAnalyser()
         analyser.fftSize = 256
         analyser.smoothingTimeConstant = 0.6
+        pre.connect(input)
         input.connect(pan)
         pan.connect(analyser)
         analyser.connect(this.master)
-        n = { input, pan, analyser }
+        n = { pre, input, pan, analyser }
         this.nodes.set(t.id, n)
       }
       const audible = !t.mute && (!anySolo || t.solo)
@@ -175,12 +201,15 @@ export class Engine {
 
     for (const [id, n] of this.nodes) {
       if (!state.tracks.find((t) => t.id === id)) {
+        n.pre.disconnect()
         n.input.disconnect()
         n.pan.disconnect()
         n.analyser.disconnect()
         this.nodes.delete(id)
       }
     }
+
+    this.syncSends(state)
 
     const clipCountChanged =
       JSON.stringify(state.tracks.map((t) => t.clips.length)) !==
@@ -208,6 +237,67 @@ export class Engine {
     return end
   }
 
+  /**
+   * Reconcile the send graph. Edges that would close a loop are dropped, so a
+   * script or a slip of the mouse cannot make the engine feed back on itself.
+   */
+  private syncSends(state: EngineState) {
+    const now = this.ctx.currentTime
+    const wanted = new Map<string, { to: string; gain: number; preFader: boolean }>()
+    const edges: Array<[string, string]> = []
+
+    for (const t of state.tracks) {
+      for (const s of t.sends ?? []) {
+        if (s.to === t.id) continue
+        if (!state.tracks.some((x) => x.id === s.to)) continue
+        const key = `${t.id}->${s.to}`
+        if (wanted.has(key)) continue
+        // refuse a cycle: this edge would let the destination reach the source
+        if (reaches(s.to, t.id, edges)) continue
+        wanted.set(key, { to: s.to, gain: s.gain, preFader: s.preFader })
+        edges.push([t.id, s.to])
+      }
+    }
+
+    for (const [key, node] of this.sendNodes) {
+      if (!wanted.has(key)) {
+        try {
+          node.gain.disconnect()
+        } catch {
+          /* already gone */
+        }
+        this.sendNodes.delete(key)
+      }
+    }
+
+    for (const [key, s] of wanted) {
+      const [from, to] = key.split('->')
+      const src = this.nodes.get(from)
+      const dst = this.nodes.get(to)
+      if (!src || !dst) continue
+      let node = this.sendNodes.get(key)
+      if (node && node.preFader !== s.preFader) {
+        try {
+          node.gain.disconnect()
+        } catch {
+          /* already gone */
+        }
+        this.sendNodes.delete(key)
+        node = undefined
+      }
+      if (!node) {
+        const gain = this.ctx.createGain()
+        gain.gain.value = s.gain
+        ;(s.preFader ? src.pre : src.input).connect(gain)
+        gain.connect(dst.pre)
+        node = { gain, preFader: s.preFader }
+        this.sendNodes.set(key, node)
+      }
+      node.gain.gain.setTargetAtTime(s.gain, now, 0.01)
+    }
+  }
+
+  /** level arriving at a track's fader, sends included */
   trackLevel(id: string): number {
     const n = this.nodes.get(id)
     if (!n) return 0
@@ -402,7 +492,7 @@ export class Engine {
     fade.gain.setValueAtTime(1, Math.max(t0 + fd, t0 + duration - fd))
     fade.gain.linearRampToValueAtTime(0, t0 + duration)
     src.connect(fade)
-    fade.connect(nodes.input)
+    fade.connect(nodes.pre)
     src.start(t0, offset, duration)
     this.sources.push(src)
     src.onended = () => {

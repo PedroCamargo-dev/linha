@@ -15,8 +15,8 @@ import {
   sortStems,
   type RecipeId,
 } from './lib/models'
-import { barsBeats, clamp, fmtShort, fmtTime } from './lib/format'
-import type { Clip, Project, SepCheck, SessionPayload, SnapMode, Track } from './types'
+import { barsBeats, clamp, fmtDb, fmtShort, fmtTime } from './lib/format'
+import type { Clip, Project, Send, SepCheck, SessionPayload, SnapMode, Track } from './types'
 import { encodeWav } from './lib/wav'
 
 export default function App() {
@@ -65,6 +65,7 @@ export default function App() {
   const [scripts, setScripts] = useState<string[]>([])
   const [scriptLog, setScriptLog] = useState<string[]>([])
   const [scriptsOpen, setScriptsOpen] = useState(false)
+  const [sendsFor, setSendsFor] = useState<string | null>(null)
   const [installLog, setInstallLog] = useState('')
 
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -1105,6 +1106,8 @@ export default function App() {
           window.linha?.recovery.save(buildPayload(), { sourcePath: sessionPath ?? undefined }),
         recoveryCheck: () => window.linha?.recovery.check(),
         recover: () => recoverSession(),
+        project: () => projectRef.current,
+        level: (id: string) => engine.trackLevel(id),
         exportTo: (p: string) => exportMix(p),
         openFrom: (p: string) => openSession(p),
       }
@@ -1209,6 +1212,34 @@ export default function App() {
     },
     [commit],
   )
+
+  /* ---------------------------------------------------------------- sends */
+
+  const updateSends = useCallback(
+    (trackId: string, fn: (sends: Send[]) => Send[]) => {
+      commit((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id === trackId ? { ...t, sends: fn(t.sends ?? []) } : t,
+        ),
+      }))
+    },
+    [commit],
+  )
+
+  const addSend = useCallback(
+    (trackId: string, to: string) => {
+      if (to === trackId) return
+      updateSends(trackId, (sends) =>
+        sends.some((s) => s.to === to)
+          ? sends
+          : [...sends, { id: uid('send'), to, gain: 1, preFader: false }],
+      )
+    },
+    [updateSends],
+  )
+
+  const sendPanelTrack = project.tracks.find((t) => t.id === sendsFor)
 
   /* -------------------------------------------------------------- scripts */
 
@@ -1702,6 +1733,7 @@ export default function App() {
           onSeek={seek}
           onUpdateTrack={updateTrack}
           onDeleteTrack={deleteTrack}
+          onTrackSends={setSendsFor}
           onMoveClip={moveClip}
           onSelectClip={selectClip}
           onRetrackClip={retrackClip}
@@ -1907,6 +1939,85 @@ export default function App() {
         className="sr"
         onChange={onFileInput}
       />
+
+      {sendPanelTrack && (
+        <>
+          <div className="help-backdrop" onPointerDown={() => setSendsFor(null)} />
+          <div className="help sends" role="dialog" aria-label="Envios">
+            <h4>envios · {sendPanelTrack.name}</h4>
+            <p className="scriptnote">
+              O sinal desta faixa é copiado para o fader da faixa escolhida. Pós-fader segue o
+              volume e o mudo; pré-fader não.
+            </p>
+            <div className="sendlist">
+              {(sendPanelTrack.sends ?? []).length === 0 && (
+                <span className="scriptnone">nenhum envio</span>
+              )}
+              {(sendPanelTrack.sends ?? []).map((sn) => {
+                const dest = project.tracks.find((t) => t.id === sn.to)
+                return (
+                  <div className="sendrow" key={sn.id}>
+                    <span className="sdest">→ {dest?.name ?? '?'}</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1.5}
+                      step={0.01}
+                      value={sn.gain}
+                      onChange={(e) =>
+                        updateSends(sendPanelTrack.id, (list) =>
+                          list.map((x) => (x.id === sn.id ? { ...x, gain: Number(e.target.value) } : x)),
+                        )
+                      }
+                      aria-label={`Ganho do envio para ${dest?.name ?? ''}`}
+                    />
+                    <span className="db">{fmtDb(sn.gain)}</span>
+                    <button
+                      className={`pretog${sn.preFader ? ' on' : ''}`}
+                      onClick={() =>
+                        updateSends(sendPanelTrack.id, (list) =>
+                          list.map((x) => (x.id === sn.id ? { ...x, preFader: !x.preFader } : x)),
+                        )
+                      }
+                      title="Alternar pré/pós-fader"
+                    >
+                      {sn.preFader ? 'pré' : 'pós'}
+                    </button>
+                    <button
+                      className="pcdel"
+                      style={{ opacity: 1 }}
+                      onClick={() =>
+                        updateSends(sendPanelTrack.id, (list) => list.filter((x) => x.id !== sn.id))
+                      }
+                      aria-label="Remover envio"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            <select
+              className="sendadd"
+              value=""
+              onChange={(e) => {
+                if (e.target.value) addSend(sendPanelTrack.id, e.target.value)
+                e.target.value = ''
+              }}
+              aria-label="Adicionar envio"
+            >
+              <option value="">+ enviar para…</option>
+              {project.tracks
+                .filter((t) => t.id !== sendPanelTrack.id)
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </>
+      )}
 
       {scriptsOpen && (
         <>

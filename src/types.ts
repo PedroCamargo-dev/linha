@@ -31,6 +31,16 @@ export type Marker = {
 
 export type SnapMode = 'off' | 'beat' | 'bar'
 
+export type Send = {
+  id: string
+  /** destination track id */
+  to: string
+  /** 0..1.5 linear */
+  gain: number
+  /** pre-fader taps before the volume/mute gain */
+  preFader: boolean
+}
+
 export type Track = {
   id: string
   name: string
@@ -45,6 +55,8 @@ export type Track = {
   source: string
   /** which group (folder) this channel belongs to */
   group?: string
+  /** where this channel sends a copy of its signal */
+  sends?: Send[]
   /** which audio input this channel records from (device id) */
   inputId?: string
   /** where the audio came from on disk, when it is still there (re-separation) */
@@ -121,6 +133,9 @@ export type SessionFile = {
       kind: 'stem' | 'instrument'
       source: string
       stem?: string
+      group?: string
+      inputId?: string
+      sends?: Send[]
       clips: Array<{
         id: string
         name: string

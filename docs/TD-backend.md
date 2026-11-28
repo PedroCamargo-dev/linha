@@ -239,6 +239,13 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F9 — Roteamento — **implementado (envios)**
+
+`Track.sends[{to, gain, preFader}]`. No motor cada faixa ganhou um nó `pre` antes do fader,
+e os envios saem de `pre` (pré) ou do fader (pós) direto para o `pre` do destino. Um teste
+de alcance recusa arestas que fechariam ciclo. Falta: envios multicanal, sidechain com
+chave, e "receber de" (o inverso) na UI.
+
 ### F8 — Sidecar empacotado — **caminho pronto, binário não gerado**
 
 `separator.cjs` procura `resources/linha-sep/linha-sep` (ou `.exe`) antes de qualquer

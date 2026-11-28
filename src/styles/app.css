@@ -1832,3 +1832,79 @@
   max-height: 120px;
   overflow: auto;
 }
+
+/* sends */
+.sendbtn {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk-3);
+  border: 1px solid var(--line);
+  padding: 0 3px;
+  margin-left: 4px;
+  flex: none;
+  line-height: 12px;
+}
+.sendbtn:hover {
+  color: var(--chalk);
+  border-color: var(--line-2);
+}
+.sendbtn.used {
+  color: var(--c4);
+  border-color: color-mix(in srgb, var(--c4) 55%, transparent);
+}
+.help.sends {
+  width: 330px;
+}
+.sendlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sendrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  padding: 5px 7px;
+}
+.sendrow .sdest {
+  font-size: 10.5px;
+  color: var(--chalk-2);
+  width: 78px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+.sendrow input[type='range'] {
+  flex: 1;
+  min-width: 40px;
+}
+.sendrow .db {
+  width: 30px;
+  font-size: 8px;
+}
+.pretog {
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8px;
+  border: 1px solid var(--line-2);
+  color: var(--chalk-3);
+  padding: 1px 3px;
+  flex: none;
+}
+.pretog.on {
+  color: var(--board);
+  background: var(--chalk-2);
+  border-color: var(--chalk-2);
+}
+.sendadd {
+  width: 100%;
+  margin-top: 10px;
+  height: 26px;
+  background: var(--board);
+  color: var(--chalk);
+  border: 1px solid var(--line-2);
+  font: inherit;
+  font-size: 10.5px;
+  padding: 0 6px;
+}

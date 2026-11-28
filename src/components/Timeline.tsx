@@ -27,6 +27,7 @@ type Props = {
   onSeek: (t: number) => void
   onUpdateTrack: (id: string, patch: Partial<Track>) => void
   onDeleteTrack: (id: string) => void
+  onTrackSends: (id: string) => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
   onSelectClip: (id: string | null, additive?: boolean) => void
   onRetrackClip: (clipId: string, toTrackId: string) => void
@@ -69,6 +70,7 @@ export function Timeline(props: Props) {
     onSeek,
     onUpdateTrack,
     onDeleteTrack,
+    onTrackSends,
     onMoveClip,
     onSelectClip,
     onRetrackClip,
@@ -324,6 +326,7 @@ export function Timeline(props: Props) {
                 devices={devices}
                 onUpdate={(patch) => onUpdateTrack(row.track.id, patch)}
                 onDelete={() => onDeleteTrack(row.track.id)}
+                onSends={() => onTrackSends(row.track.id)}
               />
               <div className="lane" data-track-id={row.track.id} style={{ width, ...gridStyle }}>
                 {row.track.clips.map((clip) => (

@@ -12,6 +12,7 @@ type Props = {
   devices: MediaDeviceInfo[]
   onUpdate: (patch: Partial<Track>) => void
   onDelete: () => void
+  onSends: () => void
 }
 
 export function PatchCell({
@@ -23,6 +24,7 @@ export function PatchCell({
   devices,
   onUpdate,
   onDelete,
+  onSends,
 }: Props) {
   const hex = trackHex(track.color)
   const dimmed = (anySolo && !track.solo) || track.mute
@@ -127,6 +129,14 @@ export function PatchCell({
           aria-label={`Panorama de ${track.name}`}
         />
         <span className="pv">{fmtPan(track.pan)}</span>
+        <button
+          className={`sendbtn${track.sends?.length ? ' used' : ''}`}
+          onClick={onSends}
+          title={`Envios de ${track.name} (${track.sends?.length ?? 0})`}
+          aria-label={`Envios de ${track.name}`}
+        >
+          →{track.sends?.length ? track.sends.length : ''}
+        </button>
       </label>
     </div>
   )
