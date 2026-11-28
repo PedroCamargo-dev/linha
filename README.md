@@ -167,14 +167,17 @@ playhead, e abre o **piano roll**:
 - arraste a nota move tempo e altura; a alça da direita muda a duração
 - clique direito apaga
 - **quantizar** encaixa só o início; **quantizar fins** encaixa início e fim
+- **velocity**: arraste a barra na lane **VEL** (ou `Alt` + arraste vertical na nota)
+- **lanes de CC**: `CC1` abre o filtro, `CC7` é volume e `CC11` é expressão — clique cria um
+  ponto, arraste move tempo/valor, clique direito apaga
 - a grade é a do **mapa de andamento**: batida/compasso valem na posição do clipe
 
 Cada canal tem um sintetizador simples (triângulo/serra/quadrada/seno) com corte de filtro.
 As notas são agendadas pelo mesmo lookahead do áudio, então loop, punch e automação valem
 igual. Duplo clique num clipe MIDI reabre o piano roll; `Esc` fecha.
 
-Limites honestos: não grava MIDI de teclado externo, não tem lanes de CC nem edição de
-velocity além do valor padrão — e o instrumento é um oscilador por nota, não um sampler.
+Limites honestos: não grava MIDI de teclado externo — e o instrumento é um oscilador por
+nota, não um sampler.
 
 ## Atalhos
 

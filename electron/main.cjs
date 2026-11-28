@@ -163,6 +163,7 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
         name: c.name,
         kind: c.kind || 'audio',
         notes: c.kind === 'midi' ? c.notes || [] : undefined,
+        cc: c.kind === 'midi' ? c.cc || [] : undefined,
         start: c.start,
         offset: c.offset,
         duration: c.duration,

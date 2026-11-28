@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Clip, Instrument, MidiNote, Project, SnapMode } from '../types'
+import type { CCController, CCLane, Clip, Instrument, MidiNote, Project, SnapMode } from '../types'
 import { midiToFreq, pitchName, isBlack } from '../lib/midi'
 import { beatTicks, snapStepAt } from '../lib/tempo'
 
@@ -16,6 +16,7 @@ type Props = {
   pps: number
   snap: SnapMode
   onNotes: (fn: (notes: MidiNote[]) => MidiNote[]) => void
+  onCC: (fn: (lanes: CCLane[]) => CCLane[]) => void
   onInstrument: (patch: Partial<Instrument>) => void
   onQuantize: (ends: boolean) => void
   onClose: () => void
@@ -23,13 +24,14 @@ type Props = {
 
 type Drag = {
   id: string
-  mode: 'move' | 'size'
+  mode: 'move' | 'size' | 'velocity'
   start0: number
   pitch0: number
   dur0: number
+  vel0: number
   clientX: number
   clientY: number
-  patch: { start: number; pitch: number; duration: number }
+  patch: { start: number; pitch: number; duration: number; velocity: number }
 }
 
 export function PianoRoll({
@@ -40,12 +42,16 @@ export function PianoRoll({
   pps,
   snap,
   onNotes,
+  onCC,
   onInstrument,
   onQuantize,
   onClose,
 }: Props) {
   const gridRef = useRef<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const laneRef = useRef<HTMLDivElement | null>(null)
+  const syncing = useRef(false)
+  const [laneMode, setLaneMode] = useState<'vel' | CCController>('vel')
   const [drag, setDrag] = useState<Drag | null>(null)
 
   const notes = clip.notes ?? []
@@ -100,28 +106,44 @@ export function PianoRoll({
     ])
   }
 
-  const beginDrag = (note: MidiNote, mode: 'move' | 'size') => (e: React.PointerEvent) => {
+  const beginDrag = (note: MidiNote, mode: 'move' | 'size' | 'velocity') => (e: React.PointerEvent) => {
     e.stopPropagation()
     e.preventDefault()
     const origin = { x: e.clientX, y: e.clientY }
     const start0 = note.start
     const pitch0 = note.pitch
     const dur0 = note.duration
-    setDrag({ id: note.id, mode, start0, pitch0, dur0, clientX: origin.x, clientY: origin.y, patch: { start: start0, pitch: pitch0, duration: dur0 } })
+    const vel0 = note.velocity
+    setDrag({
+      id: note.id,
+      mode,
+      start0,
+      pitch0,
+      dur0,
+      vel0,
+      clientX: origin.x,
+      clientY: origin.y,
+      patch: { start: start0, pitch: pitch0, duration: dur0, velocity: vel0 },
+    })
 
     const move = (ev: PointerEvent) => {
       const dt = (ev.clientX - origin.x) / scale
+      if (mode === 'velocity') {
+        const velocity = Math.max(0.02, Math.min(1, vel0 - (ev.clientY - origin.y) / 80))
+        setDrag((d) => (d ? { ...d, patch: { ...d.patch, velocity: Math.round(velocity * 1000) / 1000 } } : d))
+        return
+      }
       if (mode === 'size') {
         const raw = Math.max(0.05, dur0 + dt)
         const duration = snap === 'off' ? Math.round(raw * 1000) / 1000 : Math.max(beatStep / 2, Math.round(raw / beatStep) * beatStep)
-        setDrag((d) => (d ? { ...d, patch: { ...d.patch, duration } } : d))
+        setDrag((d) => (d ? { ...d, patch: { ...d.patch, duration, velocity: vel0 } } : d))
         return
       }
       const dp = -Math.round((ev.clientY - origin.y) / ROW)
       const raw = Math.max(0, start0 + dt)
       const start = snap === 'off' ? Math.round(raw * 1000) / 1000 : Math.round(raw / beatStep) * beatStep
       const pitch = Math.max(LOW, Math.min(HIGH, pitch0 + dp))
-      setDrag((d) => (d ? { ...d, patch: { start, pitch, duration: dur0 } } : d))
+      setDrag((d) => (d ? { ...d, patch: { start, pitch, duration: dur0, velocity: vel0 } } : d))
     }
 
     const up = () => {
@@ -137,6 +159,7 @@ export function PianoRoll({
                     start: Math.round(d.patch.start * 1000) / 1000,
                     pitch: d.patch.pitch,
                     duration: Math.round(d.patch.duration * 1000) / 1000,
+                    velocity: d.patch.velocity,
                   }
                 : n,
             ),
@@ -144,6 +167,57 @@ export function PianoRoll({
         }
         return null
       })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  const LANE_H = 78
+  const laneY = (value: number) => LANE_H - 6 - (Math.min(127, Math.max(0, value)) / 127) * (LANE_H - 12)
+  const laneValue = (y: number) => Math.min(127, Math.max(0, ((LANE_H - 6 - y) / (LANE_H - 12)) * 127))
+
+  const ccLane = laneMode === 'vel' ? null : (clip.cc ?? []).find((l) => l.controller === laneMode) ?? null
+  const ccPoints = [...(ccLane?.points ?? [])].sort((a, b) => a.time - b.time)
+
+  const editLane = (controller: CCController, fn: (points: CCLane['points']) => CCLane['points']) => {
+    onCC((lanes) => {
+      const found = lanes.find((l) => l.controller === controller)
+      if (!found) return [...lanes, { controller, points: fn([]) }]
+      return lanes.map((l) => (l.controller === controller ? { ...l, points: fn(l.points) } : l))
+    })
+  }
+
+  const addCcPoint = (clientX: number, clientY: number) => {
+    if (laneMode === 'vel') return
+    const rect = laneRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const raw = Math.max(0, Math.min(clip.duration, (clientX - rect.left) / scale))
+    const time = Math.round(raw / beatStep) * beatStep
+    const value = Math.round(laneValue(clientY - rect.top))
+    editLane(laneMode, (points) => [
+      ...points,
+      { id: `cc-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e5)}`, time: Math.round(time * 1000) / 1000, value },
+    ])
+  }
+
+  const dragCcPoint = (point: { id: string; time: number; value: number }) => (e: React.PointerEvent) => {
+    e.stopPropagation()
+    e.preventDefault()
+    const rect = laneRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const move = (ev: PointerEvent) => {
+      const raw = Math.max(0, Math.min(clip.duration, (ev.clientX - rect.left) / scale))
+      const time = snap === 'off' ? raw : Math.round(raw / beatStep) * beatStep
+      const value = Math.round(laneValue(ev.clientY - rect.top))
+      editLane(laneMode as CCController, (points) =>
+        points.map((p) =>
+          p.id === point.id ? { ...p, time: Math.round(time * 1000) / 1000, value } : p,
+        ),
+      )
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -201,7 +275,17 @@ export function PianoRoll({
         </div>
       </header>
 
-      <div className="prbody" ref={bodyRef}>
+      <div
+        className="prbody"
+        ref={bodyRef}
+        onScroll={(e) => {
+          if (syncing.current) return
+          syncing.current = true
+          const cols = document.querySelector('.prlanecols') as HTMLDivElement | null
+          if (cols) cols.scrollLeft = (e.target as HTMLDivElement).scrollLeft
+          syncing.current = false
+        }}
+      >
         <div className="prkeys" style={{ width: KEYS, height }}>
           {Array.from({ length: HIGH - LOW + 1 }, (_, i) => {
             const pitch = HIGH - i
@@ -272,7 +356,7 @@ export function PianoRoll({
                     opacity: 0.4 + v.velocity * 0.6,
                   }}
                   title={`${pitchName(v.pitch)} · ${v.duration.toFixed(2)} s`}
-                  onPointerDown={beginDrag(n, 'move')}
+                  onPointerDown={(e) => beginDrag(n, e.altKey ? 'velocity' : 'move')(e)}
                   onContextMenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
@@ -286,6 +370,117 @@ export function PianoRoll({
           </div>
         </div>
       </div>
+
+      <div className="prlanes">
+        <div className="prlanekeys" style={{ width: KEYS }}>
+          {(['vel', 1, 7, 11] as const).map((m) => (
+            <button
+              key={String(m)}
+              className={`prtab${laneMode === m ? ' on' : ''}`}
+              onClick={() => setLaneMode(m)}
+              title={
+                m === 'vel'
+                  ? 'Velocity de cada nota (arraste a barra; Alt+arrastar a nota também)'
+                  : `CC${m}${m === 1 ? ' · modulação do filtro' : m === 7 ? ' · volume' : ' · expressão'}`
+              }
+            >
+              {m === 'vel' ? 'VEL' : `CC${m}`}
+            </button>
+          ))}
+          <span className="prlaneval">
+            {laneMode === 'vel'
+              ? `${notes.length} notas`
+              : ccPoints.length
+                ? `${Math.round(ccPoints[ccPoints.length - 1].value)}`
+                : 'sem pontos'}
+          </span>
+        </div>
+        <div
+          className="prlanecols"
+          onScroll={(e) => {
+            if (syncing.current) return
+            syncing.current = true
+            if (bodyRef.current) bodyRef.current.scrollLeft = (e.target as HTMLDivElement).scrollLeft
+            syncing.current = false
+          }}
+        >
+          <div
+            className="prlane"
+            ref={laneRef}
+            data-pps={scale}
+            style={{ width, height: LANE_H }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return
+              if (e.target !== e.currentTarget) return
+              addCcPoint(e.clientX, e.clientY)
+            }}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            {laneMode === 'vel'
+              ? notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="prvel"
+                    data-note={n.id}
+                    style={{
+                      left: n.start * scale,
+                      height: Math.max(2, (Math.max(0.02, n.velocity) / 1) * (LANE_H - 12)),
+                      bottom: 6,
+                    }}
+                    title={`velocity ${(n.velocity * 127).toFixed(0)} · arraste`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      e.preventDefault()
+                      const startY = e.clientY
+                      const v0 = n.velocity
+                      const move = (ev: PointerEvent) => {
+                        const velocity = Math.max(0.02, Math.min(1, v0 - (ev.clientY - startY) / (LANE_H - 12)))
+                        onNotes((list) =>
+                          list.map((x) =>
+                            x.id === n.id ? { ...x, velocity: Math.round(velocity * 1000) / 1000 } : x,
+                          ),
+                        )
+                      }
+                      const up = () => {
+                        window.removeEventListener('pointermove', move)
+                        window.removeEventListener('pointerup', up)
+                      }
+                      window.addEventListener('pointermove', move)
+                      window.addEventListener('pointerup', up)
+                    }}
+                  />
+                ))
+              : null}
+
+            {laneMode !== 'vel' && ccPoints.length > 1 && (
+              <svg className="prccline" width={width} height={LANE_H} aria-hidden>
+                <polyline
+                  points={ccPoints.map((p) => `${p.time * scale},${laneY(p.value)}`).join(' ')}
+                  fill="none"
+                  stroke="var(--c4)"
+                  strokeWidth={1.5}
+                />
+              </svg>
+            )}
+            {laneMode !== 'vel' &&
+              ccPoints.map((p) => (
+                <div
+                  key={p.id}
+                  className="prccpt"
+                  style={{ left: p.time * scale, top: laneY(p.value) }}
+                  title={`CC${laneMode} · ${Math.round(p.value)} em ${p.time.toFixed(2)} s`}
+                  onPointerDown={dragCcPoint(p)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    editLane(laneMode, (points) => points.filter((x) => x.id !== p.id))
+                  }}
+                />
+              ))}
+          </div>
+        </div>
+      </div>
+
       <footer className="prfoot">
         <span>
           clique no grid cria · arraste move · alça da direita muda o tamanho · clique direito apaga

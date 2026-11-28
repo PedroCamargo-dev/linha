@@ -2373,3 +2373,93 @@
   font-size: 7.5px;
   letter-spacing: 0.02em;
 }
+
+/* ------------------------------------------------------- velocity / CC lanes */
+
+.prlanes {
+  display: flex;
+  flex: 0 0 auto;
+  border-top: 1px solid var(--line);
+  background: var(--board-2);
+  height: 96px;
+}
+.prlanekeys {
+  flex: 0 0 auto;
+  border-right: 1px solid var(--line);
+  padding: 6px 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--board-2);
+  position: sticky;
+  left: 0;
+  z-index: 3;
+}
+.prtab {
+  height: 17px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--chalk-3);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8px;
+  text-align: left;
+  padding: 0 4px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.prtab:hover {
+  color: var(--chalk);
+  border-color: var(--line);
+}
+.prtab.on {
+  color: var(--board);
+  background: var(--c4);
+  border-color: var(--c4);
+}
+.prlaneval {
+  margin-top: auto;
+  padding: 0 4px 6px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 7.5px;
+  color: var(--chalk-3);
+}
+.prlanecols {
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.prlane {
+  position: relative;
+  background:
+    linear-gradient(to bottom, transparent 49.5%, rgba(232, 229, 217, 0.08) 50%, transparent 50.5%);
+  cursor: crosshair;
+}
+.prvel {
+  position: absolute;
+  width: 5px;
+  background: var(--c1);
+  border-radius: 1px 1px 0 0;
+  cursor: ns-resize;
+}
+.prvel:hover {
+  background: var(--c2);
+}
+.prccline {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.prccpt {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--board);
+  border: 1.5px solid var(--c4);
+  cursor: grab;
+  z-index: 1;
+}
+.prccpt:hover {
+  background: var(--c4);
+}

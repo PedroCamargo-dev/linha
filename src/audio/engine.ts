@@ -1,5 +1,5 @@
 import type { Clip, Instrument, TempoPoint, Track } from '../types'
-import { DEFAULT_INSTRUMENT } from '../lib/midi'
+import { ccCutoff, ccGainCurve, DEFAULT_INSTRUMENT } from '../lib/midi'
 import { scheduleNote } from '../lib/synth'
 import { slicesFor } from '../lib/takes'
 import { scheduleAudioClip } from '../lib/clip'
@@ -119,7 +119,7 @@ export class Engine {
   private sources: AudioBufferSourceNode[] = []
   private midiSources: OscillatorNode[] = []
   /** every note the engine has scheduled, so tests can check the timing */
-  private midiLog: Array<{ id: string; pitch: number; time: number; dur: number; velocity: number }> = []
+  private midiLog: Array<{ id: string; pitch: number; time: number; dur: number; velocity: number; gain: number }> = []
   private clicks: AudioBufferSourceNode[] = []
   private state: EngineState = {
     tracks: [],
@@ -421,7 +421,7 @@ export class Engine {
   }
 
   /** Notes scheduled since the transport last started, in timeline seconds. */
-  debugMidi(since = 0): Array<{ id: string; pitch: number; time: number; dur: number; velocity: number }> {
+  debugMidi(since = 0): Array<{ id: string; pitch: number; time: number; dur: number; velocity: number; gain: number }> {
     return this.midiLog
       .filter((n) => n.time >= since - 1e-6)
       .map((n) => ({
@@ -759,15 +759,39 @@ export class Engine {
       if (at < this.ctx.currentTime - 0.02) continue
       const dur = to - from
       if (dur <= 0.005) continue
-      this.playNote(note.pitch, at, dur, note.velocity, inst, nodes)
-      this.midiLog.push({ id: note.id, pitch: note.pitch, time: from, dur, velocity: note.velocity })
+      const gainCurve = ccGainCurve({
+        cc: clip.cc,
+        clipStart: clip.start,
+        noteRelStart: note.start,
+        noteDuration: note.duration,
+        timelineFrom: fromPos,
+        ctxAt: atTime,
+      })
+      const cutoff = ccCutoff(clip.cc, inst.cutoff, note.start)
+      this.playNote(note.pitch, at, dur, note.velocity, inst, nodes, { gainCurve, cutoff })
+      this.midiLog.push({
+        id: note.id,
+        pitch: note.pitch,
+        time: from,
+        dur,
+        velocity: note.velocity,
+        gain: gainCurve.length ? gainCurve[0].value : 1,
+      })
       if (this.midiLog.length > 512) this.midiLog.splice(0, this.midiLog.length - 512)
     }
   }
 
   /** One oscillator with an attack/release envelope and a low-pass, per note. */
-  private playNote(pitch: number, at: number, dur: number, velocity: number, inst: Instrument, nodes: TrackNodes) {
-    const { osc, gain, filter } = scheduleNote(this.ctx, nodes.pre, inst, pitch, at, dur, velocity)
+  private playNote(
+    pitch: number,
+    at: number,
+    dur: number,
+    velocity: number,
+    inst: Instrument,
+    nodes: TrackNodes,
+    opts: { gainCurve?: Array<{ time: number; value: number }>; cutoff?: number } = {},
+  ) {
+    const { osc, gain, filter } = scheduleNote(this.ctx, nodes.pre, inst, pitch, at, dur, velocity, opts)
     this.midiSources.push(osc)
     osc.onended = () => {
       try {

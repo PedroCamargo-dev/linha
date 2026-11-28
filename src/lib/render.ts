@@ -1,7 +1,7 @@
 import type { Project, Track } from '../types'
 import { scheduleAudioClip } from './clip'
 import { envelopeValueAt } from './envelope'
-import { DEFAULT_INSTRUMENT } from './midi'
+import { ccCutoff, ccGainCurve, DEFAULT_INSTRUMENT } from './midi'
 import { reaches } from './routing'
 import { scheduleNote } from './synth'
 import { slicesFor } from './takes'
@@ -157,7 +157,18 @@ export async function renderProject(req: RenderRequest): Promise<AudioBuffer> {
           const from = Math.max(start, slice.from)
           const to = Math.min(stop, slice.to)
           if (to - from <= 0.005) continue
-          scheduleNote(ctx, chain.pre, inst, note.pitch, from, to - from, note.velocity)
+          const gainCurve = ccGainCurve({
+            cc: clip.cc,
+            clipStart: clip.start,
+            noteRelStart: note.start,
+            noteDuration: note.duration,
+            timelineFrom: 0,
+            ctxAt: 0,
+          })
+          scheduleNote(ctx, chain.pre, inst, note.pitch, from, to - from, note.velocity, {
+            gainCurve,
+            cutoff: ccCutoff(clip.cc, inst.cutoff, note.start),
+          })
         }
         continue
       }

@@ -239,6 +239,29 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F20 — Lanes de CC e velocity — **implementado**
+
+`Clip.cc[{controller, points[{time,value}]}]` para CC1 (modulação do filtro), CC7 (volume)
+e CC11 (expressão). `src/lib/midi.ts` ganhou `ccValueAt` (interpolação linear com retenção
+nas pontas), `ccGainAt` (produto de 7 e 11), `ccCutoff` (1 abre o filtro) e `ccGainCurve`,
+que converte as mudanças de CC **dentro da nota** em rampas de envelope em tempo de
+contexto. `scheduleNote` aceita essa curva e um corte alternativo, então o motor ao vivo e
+o render offline usam exatamente o mesmo caminho.
+
+No piano roll há uma lane inferior com abas VEL/CC1/CC7/CC11; a de velocity tem uma barra
+por nota (arrasto vertical, ou `Alt` + arrasto na própria nota), a de CC desenha a
+polilinha e permite criar/mover/apagar pontos. Tudo passa pelo `commit`, então `Ctrl+Z`
+desfaz, e as lanes vão para o `.linha`.
+
+Medido: CC7 de 127 em 0 s para 10 em 4,22 s — no render offline a primeira nota fica em
+−22,36 dB e a segunda em −32,88 dB (−10,5 dB de diferença), enquanto sem CC as duas ficam
+em −21,26 dB; CC11 fixo em 40/127 derruba as duas para −31,29 dB (20·log(40/127) = −10,0 dB).
+Ao vivo o agendador registra ganho 1,0 na primeira nota e 0,386 na segunda. Velocity por
+arrasto: 0,8 → 0,27. Salvar e reabrir preserva as lanes; `Ctrl+Z` remove o último ponto.
+
+Falta: gravação de CC por entrada, curvas por seleção, histerese/thinning e automação de CC
+por lane em vários clipes.
+
 ### F19 — Tom e time-stretch por clipe — **implementado**
 
 `Clip.pitch` (semitons) e `Clip.stretch` (fator de duração). `electron/audiofx.cjs` ganhou

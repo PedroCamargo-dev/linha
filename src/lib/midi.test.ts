@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { MidiNote } from '../types'
 import {
   DEFAULT_VELOCITY,
+  ccCutoff,
+  ccGainAt,
+  ccGainCurve,
+  ccValueAt,
   clampPitch,
   isBlack,
   midiToFreq,
@@ -11,6 +15,11 @@ import {
   quantizeNotes,
   snapTime,
 } from './midi'
+
+const lane = (controller: 1 | 7 | 11, points: Array<[number, number]>) => ({
+  controller,
+  points: points.map(([time, value], i) => ({ id: `${controller}-${i}`, time, value })),
+})
 
 const note = (patch: Partial<MidiNote> = {}): MidiNote => ({
   id: 'n1',
@@ -82,5 +91,58 @@ describe('midi helpers', () => {
     expect(moved.start).toBe(0)
     expect(moved.pitch).toBe(108)
     expect(moveNote(note(), { duration: 0 }).duration).toBe(0.02)
+  })
+})
+
+describe('CC lanes', () => {
+  it('interpolates a controller between points and holds at the ends', () => {
+    const cc7 = lane(7, [[1, 0], [3, 127]])
+    expect(ccValueAt(cc7, 0)).toBe(0)
+    expect(ccValueAt(cc7, 1)).toBe(0)
+    expect(ccValueAt(cc7, 2)).toBeCloseTo(63.5, 6)
+    expect(ccValueAt(cc7, 3)).toBe(127)
+    expect(ccValueAt(cc7, 9)).toBe(127)
+  })
+
+  it('multiplies CC7 and CC11 into the note gain', () => {
+    const cc = [lane(7, [[0, 127]]), lane(11, [[0, 64]])]
+    expect(ccGainAt(cc, 0)).toBeCloseTo(64 / 127, 6)
+    expect(ccGainAt([], 0)).toBe(1)
+    expect(ccGainAt([lane(1, [[0, 0]])], 0)).toBe(1) // mod wheel does not change level
+  })
+
+  it('converts a controller ramp inside a note into context-time gain points', () => {
+    const cc = [lane(7, [[0, 127], [2, 0]])]
+    const curve = ccGainCurve({
+      cc,
+      clipStart: 10,
+      noteRelStart: 0,
+      noteDuration: 2,
+      timelineFrom: 10,
+      ctxAt: 5,
+    })
+    expect(curve[0]).toEqual({ time: 5, value: 1 })
+    expect(curve[curve.length - 1]).toEqual({ time: 7, value: 0 })
+    expect(curve.every((p, i) => i === 0 || p.time >= curve[i - 1].time)).toBe(true)
+  })
+
+  it('holds the first value when the note starts mid-ramp', () => {
+    const cc = [lane(7, [[0, 127], [4, 0]])]
+    const curve = ccGainCurve({
+      cc,
+      clipStart: 0,
+      noteRelStart: 2,
+      noteDuration: 1,
+      timelineFrom: 2,
+      ctxAt: 0,
+    })
+    expect(curve[0].time).toBe(0)
+    expect(curve[0].value).toBeCloseTo(0.5, 1)
+  })
+
+  it('opens the filter with CC1 and leaves it alone otherwise', () => {
+    expect(ccCutoff(undefined, 5000, 0)).toBe(5000)
+    expect(ccCutoff([lane(1, [[0, 127]])], 5000, 0)).toBeCloseTo(5000, 6)
+    expect(ccCutoff([lane(1, [[0, 0]])], 5000, 0)).toBeCloseTo(1750, 6)
   })
 })

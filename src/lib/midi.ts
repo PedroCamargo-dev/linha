@@ -1,4 +1,4 @@
-import type { Instrument, MidiNote } from '../types'
+import type { CCLane, Instrument, MidiNote } from '../types'
 
 export const MIDI_LOW = 21
 export const MIDI_HIGH = 108
@@ -61,6 +61,81 @@ export function quantizeNotes(
 /** Notes that a window `[from, to]` of the clip would sound, clipped to it. */
 export function notesInWindow(notes: MidiNote[], from: number, to: number): MidiNote[] {
   return notes.filter((n) => n.start < to - 1e-6 && n.start + n.duration > from + 1e-6)
+}
+
+/** Raw value (0..127) of a controller lane at clip-relative time `t`. */
+export function ccValueAt(lane: CCLane, t: number): number {
+  if (!lane.points.length) return 0
+  const pts = [...lane.points].sort((a, b) => a.time - b.time)
+  if (t <= pts[0].time) return pts[0].value
+  const last = pts[pts.length - 1]
+  if (t >= last.time) return last.value
+  for (let i = 1; i < pts.length; i++) {
+    const b = pts[i]
+    if (t <= b.time) {
+      const a = pts[i - 1]
+      const span = b.time - a.time
+      if (span <= 0) return b.value
+      return a.value + ((b.value - a.value) * (t - a.time)) / span
+    }
+  }
+  return last.value
+}
+
+/** What CC7 (volume) and CC11 (expression) do to the gain at clip time `t`. */
+export function ccGainAt(cc: CCLane[] | undefined, t: number): number {
+  if (!cc?.length) return 1
+  let gain = 1
+  for (const lane of cc) {
+    if (lane.controller !== 7 && lane.controller !== 11) continue
+    if (!lane.points.length) continue
+    gain *= Math.max(0, Math.min(127, ccValueAt(lane, t))) / 127
+  }
+  return gain
+}
+
+/** CC1 opens the filter, the way a mod wheel brightens a synth. */
+export function ccCutoff(cc: CCLane[] | undefined, base: number, t: number): number {
+  const lane = cc?.find((l) => l.controller === 1)
+  if (!lane?.points.length) return base
+  const v = Math.max(0, Math.min(127, ccValueAt(lane, t))) / 127
+  return base * (0.35 + 0.65 * v)
+}
+
+export type GainPoint = { time: number; value: number }
+
+/**
+ * Gain multiplier curve for one note, in context time. The points are the CC
+ * changes that happen inside the note, so a ramp inside a sustained note is
+ * heard as a swell, not just at the next note.
+ */
+export function ccGainCurve(args: {
+  cc?: CCLane[]
+  clipStart: number
+  noteRelStart: number
+  noteDuration: number
+  /** timeline position the graph starts at */
+  timelineFrom: number
+  /** context time of `timelineFrom` */
+  ctxAt: number
+}): GainPoint[] {
+  const { cc, clipStart, noteRelStart, noteDuration, timelineFrom, ctxAt } = args
+  const lanes = (cc ?? []).filter((l) => (l.controller === 7 || l.controller === 11) && l.points.length)
+  if (!lanes.length) return []
+  const t0 = clipStart + noteRelStart
+  const t1 = t0 + noteDuration
+  const from = Math.max(t0, timelineFrom)
+  if (t1 <= from) return []
+  const times = new Set<number>([from, t1])
+  for (const lane of lanes) {
+    for (const p of lane.points) {
+      const abs = clipStart + p.time
+      if (abs > from && abs < t1) times.add(abs)
+    }
+  }
+  return [...times]
+    .sort((a, b) => a - b)
+    .map((t) => ({ time: ctxAt + (t - timelineFrom), value: ccGainAt(lanes, t - clipStart) }))
 }
 
 /** Move and/or resize a note, never above the low key or below zero. */

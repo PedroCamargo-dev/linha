@@ -22,6 +22,7 @@ import { DEFAULT_INSTRUMENT, quantizeNotes } from './lib/midi'
 import type {
   AutomationPoint,
   Clip,
+  CCLane,
   Compressor,
   Instrument,
   Project,
@@ -1163,6 +1164,7 @@ export default function App() {
               duration: c.duration,
               take: c.take,
               notes: c.notes ?? [],
+              cc: c.cc ?? [],
             })
             continue
           }
@@ -1656,6 +1658,23 @@ export default function App() {
     [commit],
   )
 
+  const editMidiCC = useCallback(
+    (trackId: string, clipId: string, fn: (lanes: CCLane[]) => CCLane[]) => {
+      commit((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) =>
+          t.id !== trackId
+            ? t
+            : {
+                ...t,
+                clips: t.clips.map((c) => (c.id === clipId ? { ...c, cc: fn(c.cc ?? []) } : c)),
+              },
+        ),
+      }))
+    },
+    [commit],
+  )
+
   const setInstrument = useCallback(
     (trackId: string, patch: Partial<Instrument>) => {
       commit((p) => ({
@@ -1752,8 +1771,17 @@ export default function App() {
         editMidiNotes(midiFor.trackId, midiFor.clipId, () => notes)
         return true
       },
+      setCC: (lanes: CCLane[]) => {
+        if (!midiFor) return false
+        editMidiCC(midiFor.trackId, midiFor.clipId, () => lanes)
+        return true
+      },
+      cc: () => {
+        const t = projectRef.current.tracks.find((x) => x.id === midiFor?.trackId)
+        return t?.clips.find((c) => c.id === midiFor?.clipId)?.cc ?? []
+      },
     }
-  }, [addMidiClip, editMidiNotes, engine, midiFor, openMidi, quantizeMidi])
+  }, [addMidiClip, editMidiCC, editMidiNotes, engine, midiFor, openMidi, quantizeMidi])
 
   /* ---------------------------------------------------------------- punch */
 
@@ -2697,6 +2725,7 @@ export default function App() {
           pps={pps}
           snap={snap}
           onNotes={(fn) => editMidiNotes(midiClip.track.id, midiClip.clip.id, fn)}
+          onCC={(fn) => editMidiCC(midiClip.track.id, midiClip.clip.id, fn)}
           onInstrument={(patch) => setInstrument(midiClip.track.id, patch)}
           onQuantize={quantizeMidi}
           onClose={() => setMidiFor(null)}

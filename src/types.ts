@@ -1,5 +1,20 @@
 export type StemName = 'vocals' | 'drums' | 'bass' | 'other'
 
+export type CCController = 1 | 7 | 11
+
+export type CCPoint = {
+  id: string
+  /** seconds from the clip start */
+  time: number
+  /** 0..127, the MIDI controller range */
+  value: number
+}
+
+export type CCLane = {
+  controller: CCController
+  points: CCPoint[]
+}
+
 export type MidiNote = {
   id: string
   /** MIDI note number, 21 (A0) .. 108 (C8) */
@@ -27,6 +42,8 @@ export type Clip = {
   kind?: 'audio' | 'midi'
   /** notes, when kind is 'midi' (times are relative to the clip start) */
   notes?: MidiNote[]
+  /** controller lanes: 1 mod wheel, 7 volume, 11 expression */
+  cc?: CCLane[]
   bufferId: string
   name: string
   /** seconds on the timeline */
@@ -236,6 +253,7 @@ export type SessionFile = {
         name: string
         kind?: 'audio' | 'midi'
         notes?: MidiNote[]
+        cc?: CCLane[]
         pitch?: number
         stretch?: number
         start: number
