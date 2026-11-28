@@ -41,6 +41,7 @@ type Props = {
   onPunch: (patch: Partial<Project['punch']>) => void
   onPunchToggle: () => void
   onComp: () => void
+  onFadeClip: (trackId: string, clipId: string, patch: { fadeIn?: number; fadeOut?: number }) => void
   onOpenMidi: (trackId: string, clipId: string) => void
   onAddMidi: () => void
   onPitch: (semitones: number) => void
@@ -102,6 +103,7 @@ export function Timeline(props: Props) {
     onPunch,
     onPunchToggle,
     onComp,
+    onFadeClip,
     onOpenMidi,
     onAddMidi,
     onPitch,
@@ -509,6 +511,7 @@ export function Timeline(props: Props) {
                     onSelect={onSelectClip}
                     onRetrack={onRetrackClip}
                     onOpenMidi={onOpenMidi}
+                    onFade={onFadeClip}
                   />
                 ))}
               </div>
@@ -624,11 +627,15 @@ type ClipProps = {
   onSelect: (id: string | null, additive?: boolean) => void
   onRetrack: (clipId: string, toTrackId: string) => void
   onOpenMidi: (trackId: string, clipId: string) => void
+  onFade: (trackId: string, clipId: string, patch: { fadeIn?: number; fadeOut?: number }) => void
 }
 
-function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSelect, onRetrack, onOpenMidi }: ClipProps) {
+function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSelect, onRetrack, onOpenMidi, onFade }: ClipProps) {
   const hex = trackHex(track.color)
   const isMidi = clip.kind === 'midi'
+  const widthEarly = Math.max(6, clip.duration * pps)
+  const fadeInPx = Math.min(widthEarly - 2, Math.max(0, (clip.fadeIn ?? 0) * pps))
+  const fadeOutPx = Math.min(widthEarly - 2, Math.max(0, (clip.fadeOut ?? 0) * pps))
   const notes = clip.notes ?? []
   const peak = isMidi ? 0 : getPeaks(clip.bufferId)?.peak ?? 0
   const peakDb = isMidi
@@ -730,6 +737,62 @@ function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSele
           window.addEventListener('pointerup', up)
         }}
       />
+      {!isMidi && (
+        <svg className="fades" width={Math.max(0, width - 2)} height={74} aria-hidden>
+          <polygon
+            points={`0,0 ${Math.min(width - 2, fadeInPx)},0 0,74`}
+            fill="color-mix(in srgb, var(--board) 55%, transparent)"
+          />
+          <polygon
+            points={`${Math.max(0, width - 2 - fadeOutPx)},0 ${width - 2},0 ${width - 2},74`}
+            fill="color-mix(in srgb, var(--board) 55%, transparent)"
+          />
+        </svg>
+      )}
+      {!isMidi && (
+        <>
+          <div
+            className="fadehandle l"
+            style={{ left: Math.max(0, Math.min(width - 2, (clip.fadeIn ?? 0) * pps)) }}
+            title="Arraste para o fade de entrada"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              const startX = e.clientX
+              const start = clip.fadeIn ?? 0
+              const move = (ev: PointerEvent) => {
+                const value = Math.max(0, Math.min(clip.duration / 2, start + (ev.clientX - startX) / pps))
+                onFade(track.id, clip.id, { fadeIn: Math.round(value * 1000) / 1000 })
+              }
+              const up = () => {
+                window.removeEventListener('pointermove', move)
+                window.removeEventListener('pointerup', up)
+              }
+              window.addEventListener('pointermove', move)
+              window.addEventListener('pointerup', up)
+            }}
+          />
+          <div
+            className="fadehandle r"
+            style={{ left: Math.max(0, width - 2 - (clip.fadeOut ?? 0) * pps) }}
+            title="Arraste para o fade de saída"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              const startX = e.clientX
+              const start = clip.fadeOut ?? 0
+              const move = (ev: PointerEvent) => {
+                const value = Math.max(0, Math.min(clip.duration / 2, start + (startX - ev.clientX) / pps))
+                onFade(track.id, clip.id, { fadeOut: Math.round(value * 1000) / 1000 })
+              }
+              const up = () => {
+                window.removeEventListener('pointermove', move)
+                window.removeEventListener('pointerup', up)
+              }
+              window.addEventListener('pointermove', move)
+              window.addEventListener('pointerup', up)
+            }}
+          />
+        </>
+      )}
       <div className="chead">
         <span>
           <span className="take">T{clip.take}</span> {clip.name}

@@ -170,6 +170,8 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
         take: c.take,
         pitch: c.pitch || 0,
         stretch: c.stretch || 1,
+        fadeIn: c.fadeIn || 0,
+        fadeOut: c.fadeOut || 0,
         file: c.buffer ? `./${base}.audio/${written.get(c.buffer) || ''}` : null,
       })),
     })),

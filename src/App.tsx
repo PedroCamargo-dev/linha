@@ -1181,6 +1181,8 @@ export default function App() {
             take: c.take,
             pitch: c.pitch ?? 0,
             stretch: c.stretch ?? 1,
+            fadeIn: c.fadeIn,
+            fadeOut: c.fadeOut,
           })
         }
         const firstFile = t.clips.find((c) => c.file)?.file
@@ -1721,6 +1723,32 @@ export default function App() {
       mix: (path: string, format: WavFormat, dither: WavDither) => exportMix(path, { format, dither }),
       stems: (dir: string, format: WavFormat, dither: WavDither) => exportStems(dir, { format, dither }),
       measure: (buffer: AudioBuffer) => measureBuffer(buffer),
+      /** render any project object straight to a WAV on disk (verification) */
+      renderToFile: async (
+        p: Project,
+        path: string,
+        o: { duration: number; tail?: number; format?: WavFormat } = { duration: 2 },
+      ) => {
+        const buffers = new Map<string, AudioBuffer>()
+        for (const t of p.tracks) {
+          for (const c of t.clips) {
+            const b = engine.getBuffer(c.bufferId)
+            if (b) buffers.set(c.bufferId, b)
+          }
+        }
+        const rendered = await renderProject({
+          project: p,
+          buffers,
+          sampleRate: engine.ctx.sampleRate,
+          duration: o.duration,
+          tail: o.tail ?? 0,
+          scope: { type: 'mix' },
+        })
+        const bytes = encodeWav(rendered, { format: o.format ?? '32f', dither: 'none' })
+        await window.linha?.audio.export({ bytes, name: 'render', path })
+        return { seconds: rendered.duration, peak: measureBuffer(rendered).peak, frames: rendered.length }
+      },
+
       /** render any project object and report level windows, for verification */
       render: async (
         p: Project,
@@ -2613,6 +2641,16 @@ export default function App() {
           onTempo={editTempo}
           onComp={promoteComp}
           onOpenMidi={openMidi}
+          onFadeClip={(trackId, clipId, patch) =>
+            commit((p) => ({
+              ...p,
+              tracks: p.tracks.map((t) =>
+                t.id !== trackId
+                  ? t
+                  : { ...t, clips: t.clips.map((c) => (c.id === clipId ? { ...c, ...patch } : c)) },
+              ),
+            }))
+          }
           onAddMidi={addMidiClip}
           onPitch={(n) => void transformClip({ semitones: n })}
           onStretch={(f) => void transformClip({ stretch: f })}

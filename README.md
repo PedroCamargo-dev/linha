@@ -128,6 +128,15 @@ A régua aceita mudanças de andamento e de compasso ao longo da música:
 
 Cada marcador começa um **compasso novo**, então a régua nunca acumula resto de batida.
 
+## Fades por clipe
+
+Cada clipe tem fade de entrada e de saída configuráveis, com **alças nos cantos superiores**:
+arraste para dentro para abrir o fade, para fora para fechar. O valor é em segundos, some no
+cabeçalho gráfico (o triângulo escurecido) e vale igual na reprodução e no render offline.
+
+Sem fade configurado, um corte continua com **4 ms** de de-click e uma emenda de comp com
+**10 ms** de crossfade — o padrão não piora.
+
 ## Tom e duração por clipe
 
 Com um clipe selecionado, a barra de edição tem:

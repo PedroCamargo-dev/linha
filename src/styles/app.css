@@ -2463,3 +2463,30 @@
 .prccpt:hover {
   background: var(--c4);
 }
+
+/* --------------------------------------------------------- clip fades */
+
+.fades {
+  position: absolute;
+  top: 22px;
+  left: 1px;
+  pointer-events: none;
+  z-index: 2;
+}
+.fadehandle {
+  position: absolute;
+  top: 22px;
+  width: 7px;
+  height: 12px;
+  margin-left: -3px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--chalk) 70%, transparent);
+  cursor: ew-resize;
+  z-index: 5;
+  opacity: 0.55;
+}
+.clip:hover .fadehandle,
+.clip.sel .fadehandle {
+  opacity: 1;
+  background: var(--c2);
+}

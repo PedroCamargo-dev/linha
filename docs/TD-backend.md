@@ -239,6 +239,25 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F21 — Fades configuráveis por clipe — **implementado**
+
+`Clip.fadeIn`/`fadeOut` em segundos, limitados a metade da duração. `src/lib/fade.ts` expõe
+`fadeLengths` (valor explícito > XFADE no comp > 4 ms de de-click) e `fadeGainAt`, o
+envelope que `scheduleAudioClip` escreve no `GainNode` — inclusive quando a reprodução
+começa no meio do fade, caso em que o ganho inicial é calculado, não zerado.
+
+Medido num buffer constante de 0,5 exportado em 32f: com fade de 200 ms o áudio vale
+0,0625 em 25 ms, 0,125 em 50 ms, 0,25 em 100 ms e 0,5 em 200 ms; o ajuste linear da rampa
+dá desvio máximo **0,0** amostra. Com 50% (100 ms) o valor em 50 ms é 0,25; com 200%
+(400 ms) é 0,0625 e 0,25 em 200 ms. O fade de saída de 400 ms desce a 0,25 em 1,8 s e
+0,0625 em 1,95 s. Sem fade configurado o sinal é plano (0,5) após o de-click de 0,5 ms.
+
+Alças no clipe mudam o campo (arrasto de 34 px = 1 s), `Ctrl+Z` desfaz um arrasto por vez e
+o `.linha` guarda os valores.
+
+Falta: curvas de fade (logarítmica/exponencial), fade entre clipes vizinhos por seleção e
+edição numérica do tempo de fade.
+
 ### F20 — Lanes de CC e velocity — **implementado**
 
 `Clip.cc[{controller, points[{time,value}]}]` para CC1 (modulação do filtro), CC7 (volume)

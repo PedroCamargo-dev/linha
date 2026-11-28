@@ -1,5 +1,5 @@
 import type { Clip } from '../types'
-import { XFADE } from './takes'
+import { fadeGainAt, fadeLengths } from './fade'
 
 export type ClipWindow = { from: number; to: number; compStart: boolean; compEnd: boolean }
 
@@ -43,12 +43,25 @@ export function scheduleAudioClip(args: {
   src.buffer = buffer
   const fade = ctx.createGain()
   const t0 = Math.max(when, now)
-  const inLen = Math.min(slice?.compStart ? XFADE : 0.004, duration / 2)
-  const outLen = Math.min(slice?.compEnd ? XFADE : 0.004, duration / 2)
-  fade.gain.setValueAtTime(0, t0)
-  fade.gain.linearRampToValueAtTime(1, t0 + inLen)
-  fade.gain.setValueAtTime(1, Math.max(t0 + inLen, t0 + duration - outLen))
-  fade.gain.linearRampToValueAtTime(0, t0 + duration)
+  // shift the envelope when the graph starts late (t0 > when)
+  const late = t0 - when
+  const posStart = audibleFrom - clip.start + late
+  const posEnd = audibleTo - clip.start
+  const { fadeIn, fadeOut } = fadeLengths(clip, slice)
+  const outBegin = clip.duration - fadeOut
+
+  fade.gain.setValueAtTime(fadeGainAt(clip, posStart, slice), t0)
+  if (fadeIn > 0 && posStart < fadeIn) {
+    fade.gain.linearRampToValueAtTime(1, t0 + (fadeIn - posStart))
+  }
+  if (fadeOut > 0 && posEnd > outBegin) {
+    if (posStart < outBegin) {
+      fade.gain.setValueAtTime(1, t0 + (outBegin - posStart))
+    }
+    fade.gain.linearRampToValueAtTime(fadeGainAt(clip, posEnd, slice), t0 + (posEnd - posStart))
+  } else if (fadeOut > 0) {
+    fade.gain.setValueAtTime(1, t0 + (posEnd - posStart))
+  }
   src.connect(fade)
   fade.connect(dest)
   src.start(t0, offset, duration)

@@ -59,6 +59,9 @@ export type Clip = {
   pitch?: number
   /** duration factor (2 = twice as long), pitch preserved */
   stretch?: number
+  /** fade in/out in seconds; absent means the 4 ms de-click (or 10 ms at a comp seam) */
+  fadeIn?: number
+  fadeOut?: number
 }
 
 export type Group = {
@@ -255,6 +258,8 @@ export type SessionFile = {
         notes?: MidiNote[]
         cc?: CCLane[]
         pitch?: number
+        fadeIn?: number
+        fadeOut?: number
         stretch?: number
         start: number
         offset: number
