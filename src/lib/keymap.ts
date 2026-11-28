@@ -86,3 +86,52 @@ export function prettyBinding(raw: string): string {
     key === 'space' ? 'espaço' : key === 'delete' ? 'del' : key === 'home' ? 'home' : key.toUpperCase()
   return [...mods, shown].join(' ')
 }
+
+/** A key press that only holds modifiers is not a binding. */
+export function isModifierOnly(e: KeyboardEvent): boolean {
+  return ['shift', 'control', 'alt', 'meta', 'os'].includes(e.key.toLowerCase())
+}
+
+/** The binding a keydown would produce, or null when it is only a modifier. */
+export function bindingFromEvent(e: KeyboardEvent): string | null {
+  if (isModifierOnly(e)) return null
+  return keyId(e)
+}
+
+export type AssignResult =
+  | { ok: true; keymap: Record<string, string> }
+  | { ok: false; conflict: { action: string; label: string } }
+
+/**
+ * Put `binding` on `action`, refusing anything already taken. Two actions on
+ * the same key would make the first one unreachable, so that is an error, not
+ * a silent overwrite.
+ */
+export function assignBinding(
+  keymap: Record<string, string>,
+  action: string,
+  binding: string,
+): AssignResult {
+  const next = normalizeBinding(binding)
+  if (!next) return { ok: false, conflict: { action, label: ACTION_LABELS[action] ?? action } }
+  for (const [other, raw] of Object.entries(keymap)) {
+    if (other === action) continue
+    if (normalizeBinding(raw) === next) {
+      return { ok: false, conflict: { action: other, label: ACTION_LABELS[other] ?? other } }
+    }
+  }
+  return { ok: true, keymap: { ...keymap, [action]: next } }
+}
+
+/** Every action that shares a key with another, for a health check. */
+export function keymapConflicts(keymap: Record<string, string>): Array<{ key: string; actions: string[] }> {
+  const byKey = new Map<string, string[]>()
+  for (const [action, raw] of Object.entries(keymap)) {
+    const key = normalizeBinding(raw)
+    if (!key) continue
+    byKey.set(key, [...(byKey.get(key) ?? []), action])
+  }
+  return [...byKey.entries()]
+    .filter(([, actions]) => actions.length > 1)
+    .map(([key, actions]) => ({ key, actions }))
+}

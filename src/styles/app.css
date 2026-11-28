@@ -2490,3 +2490,66 @@
   opacity: 1;
   background: var(--c2);
 }
+
+/* ------------------------------------------------- shortcuts editor */
+
+.keys {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 8px 0;
+  max-height: 46vh;
+  overflow: auto;
+}
+.keyrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 3px 6px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 2px;
+}
+.keyrow:hover {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--board-2) 70%, transparent);
+}
+.keyrow.capturing {
+  border-color: var(--c2);
+  background: color-mix(in srgb, var(--c2) 12%, transparent);
+}
+.keycap {
+  flex: 0 0 96px;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--chalk);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 2px 5px;
+  text-align: center;
+  background: var(--board);
+}
+.keyrow.capturing .keycap {
+  color: var(--c2);
+  border-color: var(--c2);
+}
+.keyact {
+  font-size: 10px;
+  color: var(--chalk-2);
+}
+.keyerr {
+  margin: 6px 0 0;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  line-height: 1.5;
+  color: var(--danger);
+}
+.keywarn {
+  margin: 6px 0 0;
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8.5px;
+  color: var(--c2);
+}

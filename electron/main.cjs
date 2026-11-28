@@ -267,6 +267,20 @@ ipcMain.handle('settings:openFolder', async () => {
   return dir
 })
 
+ipcMain.handle('settings:saveKeymap', async (_e, keymap) => {
+  const dir = settingsDir()
+  await fs.mkdir(dir, { recursive: true })
+  const target = path.join(dir, 'keymap.json')
+  const clean = {}
+  for (const [action, value] of Object.entries(keymap || {})) {
+    if (typeof value === 'string' && value.trim()) clean[action] = value.trim()
+  }
+  const tmp = `${target}.tmp`
+  await fs.writeFile(tmp, JSON.stringify(clean, null, 2), 'utf8')
+  await fs.rename(tmp, target)
+  return clean
+})
+
 ipcMain.handle('settings:reload', async () => {
   const keymap = await readOrCreate('keymap.json', DEFAULT_KEYMAP)
   const theme = await readOrCreate('theme.json', DEFAULT_THEME)

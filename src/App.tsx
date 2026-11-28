@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Engine, type Capture } from './audio/engine'
 import { computePeaks, putPeaks } from './audio/peaks'
 import { buildDemo } from './audio/demo'
@@ -38,7 +38,16 @@ import { encodeWav, FORMAT_LABEL, type WavDither, type WavFormat } from './lib/w
 import { measureBuffer, measureRange, renderProject } from './lib/render'
 import { DEFAULT_COMPRESSOR } from './lib/sidechain'
 import { clampPitch, clampStretch, relengthClip } from './lib/transform'
-import { ACTION_LABELS, DEFAULT_KEYMAP, keyId, normalizeBinding, prettyBinding } from './lib/keymap'
+import {
+  ACTION_LABELS,
+  DEFAULT_KEYMAP,
+  assignBinding,
+  bindingFromEvent,
+  keyId,
+  keymapConflicts,
+  normalizeBinding,
+  prettyBinding,
+} from './lib/keymap'
 
 
 export default function App() {
@@ -96,6 +105,9 @@ export default function App() {
   const [wavFormat, setWavFormat] = useState<WavFormat>('24')
   const [wavDither, setWavDither] = useState<WavDither>('tpdf')
   const [settingsAt, setSettingsAt] = useState(0)
+  /** which action is waiting for a key press in the shortcuts editor */
+  const [capture, setCapture] = useState<string | null>(null)
+  const [captureError, setCaptureError] = useState<string | null>(null)
   const [autoTrack, setAutoTrack] = useState<string | null>(null)
   const [autoParam, setAutoParam] = useState<'volume' | 'pan'>('volume')
   const punchTimer = useRef<number | null>(null)
@@ -1379,6 +1391,43 @@ export default function App() {
     applyTheme(cfg.theme)
     setSettingsAt((n) => n + 1)
   }, [applyTheme])
+
+  const resetKeymap = useCallback(async () => {
+    setCapture(null)
+    setCaptureError(null)
+    setKeymap({ ...DEFAULT_KEYMAP })
+    await window.linha?.settings.saveKeymap(DEFAULT_KEYMAP)
+    say('Atalhos de fábrica restaurados.')
+  }, [say])
+
+  useEffect(() => {
+    if (!capture) return
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') {
+        setCapture(null)
+        setCaptureError(null)
+        return
+      }
+      const binding = bindingFromEvent(e)
+      if (!binding) return
+      const res = assignBinding(keymap, capture, binding)
+      if (!res.ok) {
+        setCaptureError(
+          `${prettyBinding(binding)} já é "${res.conflict.label}" — escolha outra tecla ou cancele com Esc.`,
+        )
+        return
+      }
+      setKeymap(res.keymap)
+      setCapture(null)
+      setCaptureError(null)
+      void window.linha?.settings.saveKeymap(res.keymap)
+      say(`${prettyBinding(binding)} → ${ACTION_LABELS[capture] ?? capture}`)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [capture, keymap, say])
 
   useEffect(() => {
     if (!window.linha) return
@@ -3120,17 +3169,38 @@ export default function App() {
           <div className="help-backdrop" onPointerDown={() => setHelpOpen(false)} />
           <div className="help" role="dialog" aria-label="Atalhos de teclado">
             <h4>atalhos</h4>
-            <dl>
+            <p className="scriptnote">
+              Clique numa tecla e pressione a nova. Duas ações não podem dividir a mesma tecla.
+            </p>
+            {keymapConflicts(keymap).length > 0 && (
+              <p className="keywarn">
+                conflito no arquivo: {keymapConflicts(keymap).map((c) => prettyBinding(c.key)).join(', ')}
+              </p>
+            )}
+            <div className="keys">
               {Object.keys(ACTION_LABELS).map((action) => (
-                <Fragment key={action}>
-                  <dt>{prettyBinding(keymap[action] ?? '')}</dt>
-                  <dd>{ACTION_LABELS[action]}</dd>
-                </Fragment>
+                <button
+                  key={action}
+                  className={`keyrow${capture === action ? ' capturing' : ''}`}
+                  onClick={() => {
+                    setCapture(action)
+                    setCaptureError(null)
+                  }}
+                  aria-label={`Atalho de ${ACTION_LABELS[action]}`}
+                  aria-pressed={capture === action}
+                >
+                  <span className="keycap">{capture === action ? 'pressione…' : prettyBinding(keymap[action] ?? '')}</span>
+                  <span className="keyact">{ACTION_LABELS[action]}</span>
+                </button>
               ))}
-            </dl>
+            </div>
+            {captureError && <p className="keyerr">{captureError}</p>}
             <div className="helpfooter">
               <button className="btn ghost" onClick={() => void loadSettings()}>
                 Recarregar
+              </button>
+              <button className="btn ghost" onClick={() => void resetKeymap()}>
+                Restaurar padrão
               </button>
               <button className="btn ghost" onClick={() => void window.linha?.settings.openFolder()}>
                 Pasta de temas e atalhos

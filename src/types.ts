@@ -296,6 +296,7 @@ declare global {
       settings: {
         load: () => Promise<{ keymap: Record<string, string>; theme: Record<string, string> }>
         reload: () => Promise<{ keymap: Record<string, string>; theme: Record<string, string> }>
+        saveKeymap: (keymap: Record<string, string>) => Promise<Record<string, string>>
         openFolder: () => Promise<string>
       }
       scripts: {

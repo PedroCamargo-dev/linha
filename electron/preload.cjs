@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('linha', {
   settings: {
     load: () => ipcRenderer.invoke('settings:load'),
     reload: () => ipcRenderer.invoke('settings:reload'),
+    saveKeymap: (keymap) => ipcRenderer.invoke('settings:saveKeymap', keymap),
     openFolder: () => ipcRenderer.invoke('settings:openFolder'),
   },
   scripts: {

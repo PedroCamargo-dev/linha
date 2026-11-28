@@ -239,6 +239,23 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F22 — Editor gráfico de atalhos — **implementado**
+
+O painel de atalhos virou editor: cada linha é um botão que entra em modo de captura e
+escuta o `keydown` em fase de captura (para a tecla não disparar a ação enquanto é gravada).
+`assignBinding` recusa uma tecla já usada e devolve qual ação a ocupa; `keymapConflicts`
+detecta duplicatas vindas de um arquivo editado à mão. `settings:saveKeymap` grava o JSON de
+forma atômica (tmp + rename). Esc cancela, "Restaurar padrão" reescreve os padrões.
+
+Medido: "dividir" reatribuído para **J** → painel mostra J, `keymap.json` fica `"split": "j"`,
+e apertar J divide o clipe (1 → 2). Tentar dar **J** a "gravar" é recusado com
+`J já é "dividir o clipe no playhead"` e o arquivo continua com `"split": "j"`. Esc cancela a
+captura. "Recarregar" relê o disco e mantém J. "Restaurar padrão" volta para `"s"`. Um
+arquivo com `duplicate: "s"` faz o painel mostrar `conflito no arquivo: S`.
+
+Falta: captura de combinações com mouse, perfis por projeto e remapeamento das ações de
+script.
+
 ### F21 — Fades configuráveis por clipe — **implementado**
 
 `Clip.fadeIn`/`fadeOut` em segundos, limitados a metade da duração. `src/lib/fade.ts` expõe

@@ -108,8 +108,6 @@ crossfades de comp.
 Medido nesta máquina: 15,2 s de áudio renderizados em **0,12–0,16 s** (~100× o tempo real),
 com pico de −3,42 dB idêntico nos três formatos.
 
-## Atalhos
-
 ## Gravação
 
 Com um canal armado, a entrada da interface é aberta para **medir nível** e, se você
@@ -223,6 +221,37 @@ Para desenvolvimento, `?demo=1` abre a sessão sintética sem precisar de arquiv
 npm run dev:web
 # http://localhost:5173/?demo=1
 ```
+
+## Atalhos e temas (JSON)
+
+Dois arquivos em `~/.config/Linha/settings/`, criados com os padrões na primeira abertura:
+
+`keymap.json` — só precisa das linhas que você muda:
+
+```json
+{ "split": "j", "record": "ctrl+r", "zoomIn": "]" }
+```
+
+`theme.json` — qualquer variável de cor do sistema:
+
+```json
+{ "c1": "#22cc88", "board": "#141a16", "chalk": "#f2efe6" }
+```
+
+Na prática você não precisa editar à mão: o painel **Atalhos** é um editor. Clique na tecla,
+pressione a nova, e ela é gravada no arquivo na hora. Se a tecla já pertence a outra ação, o
+editor recusa e mostra qual é — duas ações na mesma tecla deixariam uma inalcançável. `Esc`
+cancela, **Restaurar padrão** reescreve os padrões e **Recarregar** relê o disco. Se você
+editar o arquivo e criar um conflito, o painel avisa qual tecla está duplicada.
+
+O tema vale para o app inteiro (`--board`, `--chalk`, `--c1`…`--c5`, `--line`, `--danger`) e é
+aplicado como custom property no `:root`.
+
+## Scripts
+
+Arquivos `.js` em `~/.config/Linha/scripts` rodam com a API `linha.*`: `tracks()`, `setGain`,
+`setPan`, `setMute`, `setSolo`, `rename`, `addMarker`, `setBpm`, `seek`, e `log()` para ver a
+saída no painel. Tudo que um script muda entra no histórico do `Ctrl+Z`.
 
 ## Estrutura
 
