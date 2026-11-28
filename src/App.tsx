@@ -2018,7 +2018,7 @@ export default function App() {
       renderToFile: async (
         p: Project,
         path: string,
-        o: { duration: number; tail?: number; format?: WavFormat } = { duration: 2 },
+        o: { duration: number; tail?: number; format?: WavFormat; dither?: WavDither } = { duration: 2 },
       ) => {
         const buffers = new Map<string, AudioBuffer>()
         for (const t of p.tracks) {
@@ -2035,7 +2035,7 @@ export default function App() {
           tail: o.tail ?? 0,
           scope: { type: 'mix' },
         })
-        const bytes = encodeWav(rendered, { format: o.format ?? '32f', dither: 'none' })
+        const bytes = encodeWav(rendered, { format: o.format ?? '32f', dither: o.dither ?? 'none' })
         await window.linha?.audio.export({ bytes, name: 'render', path })
         return { seconds: rendered.duration, peak: measureBuffer(rendered).peak, frames: rendered.length }
       },
@@ -3017,6 +3017,7 @@ export default function App() {
                     disabled={wavFormat === '32f'}
                   >
                     <option value="tpdf">TPDF (1 LSB)</option>
+                    <option value="shaped">TPDF + noise shaping</option>
                     <option value="none">nenhum</option>
                   </select>
                 </label>

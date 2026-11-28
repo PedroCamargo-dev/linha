@@ -121,3 +121,57 @@ describe('format labels', () => {
     for (const f of formats) expect(f.length).toBeGreaterThan(0)
   })
 })
+
+describe('noise-shaped dither', () => {
+  const tone = (amp: number, n = 8192) =>
+    mono((i) => amp * Math.sin((2 * Math.PI * 1000 * i) / 48000), n)
+
+  it('keeps the error bounded and the sample count right', () => {
+    const src = tone(0.001)
+    const info = decodeWav(encodeWav(src, { format: '16', dither: 'shaped', seed: 5 }))
+    expect(info.frames).toBe(8192)
+    for (const v of info.samples[0]) expect(Math.abs(v)).toBeLessThan(0.01)
+  })
+
+  it('shapes the noise upward: consecutive errors anti-correlate', () => {
+    const amp = 0.001 // -60 dBFS
+    const src = tone(amp)
+    const original = Array.from(src.getChannelData(0))
+    const shaped = decodeWav(encodeWav(src, { format: '16', dither: 'shaped', seed: 11 })).samples[0]
+    const flat = decodeWav(encodeWav(src, { format: '16', dither: 'tpdf', seed: 11 })).samples[0]
+
+    const noise = (decoded: number[]) => decoded.map((v, i) => (v - original[i]) * 32767)
+    const lag1 = (n: number[]) => {
+      const mean = n.reduce((a, b) => a + b, 0) / n.length
+      let num = 0
+      let den = 0
+      for (let i = 1; i < n.length; i++) num += (n[i] - mean) * (n[i - 1] - mean)
+      for (const v of n) den += (v - mean) * (v - mean)
+      return num / den
+    }
+    const rms = (n: number[]) => Math.sqrt(n.reduce((a, v) => a + v * v, 0) / n.length)
+
+    const ns = noise(shaped)
+    const nt = noise(flat)
+    // a 1st-order high-pass has rho1 = -1/2; white dither sits near zero
+    expect(lag1(ns)).toBeLessThan(-0.35)
+    expect(Math.abs(lag1(nt))).toBeLessThan(0.1)
+    // 1 - z^-1 doubles the noise power: sqrt(2) on the RMS
+    const ratio = rms(ns) / rms(nt)
+    expect(ratio).toBeGreaterThan(1.2)
+    expect(ratio).toBeLessThan(1.7)
+  })
+
+  it('is deterministic for a seed', () => {
+    const src = tone(0.001, 2048)
+    const a = encodeWav(src, { format: '16', dither: 'shaped', seed: 3 })
+    const b = encodeWav(src, { format: '16', dither: 'shaped', seed: 3 })
+    expect([...a]).toEqual([...b])
+  })
+
+  it('works at 24 bits as well', () => {
+    const info = decodeWav(encodeWav(tone(0.001, 2048), { format: '24', dither: 'shaped', seed: 2 }))
+    expect(info.bits).toBe(24)
+    expect(info.frames).toBe(2048)
+  })
+})

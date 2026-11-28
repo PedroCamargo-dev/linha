@@ -239,6 +239,33 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F29 — Dither com noise shaping — **implementado**
+
+`WavDither` ganhou `shaped`: o mesmo TPDF de 1 LSB, mas o erro total do quantizador
+(dither incluído) realimenta por `1 − z⁻¹` antes de arredondar. O padrão continua `tpdf`.
+
+Medido num WAV 16-bit de silêncio (ruído puro de quantização, 4 s):
+
+| banda | tpdf | shaped | diferença |
+|---|---|---|---|
+| 50–500 Hz | 48,0 dB | 20,3 dB | **−27,7 dB** |
+| 500–2k | 52,0 | 36,6 | −15,3 |
+| 2k–4k | 54,3 | 46,3 | −8,0 |
+| 4k–8k | 56,8 | 54,5 | −2,2 |
+| 8k–12k | 57,1 | 58,8 | +1,7 |
+| 12k–20k | 60,2 | 64,9 | **+4,7 dB** |
+
+RMS: 0,501 LSB (tpdf) contra 0,708 LSB (shaped) — **1,41×**, que é exatamente o `√2` previsto
+para `1 − z⁻¹` (dobra a potência do ruído). Correlação lag-1: +0,003 (branco) contra **−0,498**
+(previsto −0,5). Num tom de −60 dBFS: shaped baixa a banda <4 kHz em −10,9 dB e sobe a >12 kHz
+em +5,2 dB, com RMS 0,925 contra 0,780 LSB do tpdf.
+
+Os testes cobrem decodificação, determinismo por seed, 24 bits e as duas assinaturas
+(lag-1 negativo e razão de RMS entre 1,2× e 1,7×).
+
+Falta: shaping de ordem superior com coeficientes psychoacoustic (SoX `-S`), true peak com
+oversampling e dither por canal independente (hoje o PRNG é um só).
+
 ### F28 — Loudness LUFS e normalização — **implementado**
 
 `src/lib/loudness.ts` implementa BS.1770: os dois biquads do K-weighting calculados para

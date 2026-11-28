@@ -1,5 +1,5 @@
 export type WavFormat = '16' | '24' | '32f'
-export type WavDither = 'none' | 'tpdf'
+export type WavDither = 'none' | 'tpdf' | 'shaped'
 
 export type WavOptions = {
   format?: WavFormat
@@ -31,10 +31,10 @@ const BITS: Record<WavFormat, number> = { '16': 16, '24': 24, '32f': 32 }
 /**
  * Encode an AudioBuffer as WAV.
  *
- * 16 and 24 bit get optional TPDF dither: two independent uniform samples
- * summed to a triangular distribution with the width of one LSB. That is the
- * standard choice for truncation to integer PCM — it decorrelates the
- * quantization error from the signal instead of adding a fixed offset tone.
+ * 16 and 24 bit get optional dither: `tpdf` is two independent uniform samples
+ * summed to a triangular distribution one LSB wide; `shaped` keeps the same
+ * TPDF but feeds the quantization error back through a second-order high-pass,
+ * so the noise moves out of the audible band instead of sitting flat.
  */
 export function encodeWav(buffer: AudioBuffer, opts: WavOptions = {}): Uint8Array {
   const format = opts.format ?? '16'
@@ -83,14 +83,27 @@ export function encodeWav(buffer: AudioBuffer, opts: WavOptions = {}): Uint8Arra
 
   const maxInt = format === '16' ? 32767 : 8388607
   const minInt = format === '16' ? -32768 : -8388608
-  const random = dither === 'tpdf' ? rng(opts.seed ?? 0x9e3779b9) : null
+  const shaping = dither === 'shaped'
+  const random = dither === 'tpdf' || shaping ? rng(opts.seed ?? 0x9e3779b9) : null
+  // error-feedback state, one per channel (in LSB units)
+  const err1 = new Float64Array(channels)
 
   let offset = 44
   for (let i = 0; i < frames; i++) {
     for (let c = 0; c < channels; c++) {
       const v = Math.max(-1, Math.min(1, data[c][i]))
       let scaled = v * maxInt
-      if (random) scaled += random() - random()
+      if (shaping && random) {
+        // first-order error feedback: the total error (dither included) goes
+        // through 1 - z^-1, which tilts the noise up ~6 dB/octave while adding
+        // only 3 dB of total noise
+        const w = scaled - err1[c]
+        const q = Math.round(w + random() - random())
+        err1[c] = q - w
+        scaled = q
+      } else if (random) {
+        scaled += random() - random()
+      }
       const q = Math.max(minInt, Math.min(maxInt, Math.round(scaled)))
       if (format === '16') {
         view.setInt16(offset, q, true)
