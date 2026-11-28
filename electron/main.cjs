@@ -137,6 +137,7 @@ ipcMain.handle('session:save', async (_e, payload, opts = {}) => {
     punch: payload.punch || { enabled: false, in: 0, out: 4 },
     groups: payload.groups || [],
     markers: payload.markers || [],
+    tempoMap: payload.tempoMap || [],
     savedAt: new Date().toISOString(),
     inputOffset: payload.inputOffset,
     tracks: (payload.tracks || []).map((t) => ({
@@ -201,6 +202,7 @@ const DEFAULT_KEYMAP = {
   punchIn: '[',
   punchOut: ']',
   comp: 'c',
+  tempo: 'y',
   save: 'ctrl+s',
   open: 'ctrl+o',
   undo: 'ctrl+z',

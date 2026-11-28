@@ -23,6 +23,14 @@ export type Group = {
   solo: boolean
 }
 
+export type TempoPoint = {
+  id: string
+  /** where this tempo starts, in seconds */
+  time: number
+  bpm: number
+  beatsPerBar: number
+}
+
 export type Marker = {
   id: string
   time: number
@@ -100,6 +108,7 @@ export type Project = {
   tracks: Track[]
   groups: Group[]
   markers: Marker[]
+  tempoMap: TempoPoint[]
   loop: { enabled: boolean; start: number; end: number }
   /** explicit record window: playback starts here and the take is cut to it */
   punch: { enabled: boolean; in: number; out: number }
@@ -134,6 +143,7 @@ export type SessionPayload = {
   punch: { enabled: boolean; in: number; out: number }
   groups: Group[]
   markers: Marker[]
+  tempoMap: TempoPoint[]
   inputOffset: number
   speed?: number
   tracks: Array<Omit<Track, 'clips'> & { clips: Array<Omit<Clip, 'bufferId'> & { buffer: string }> }>
@@ -152,6 +162,7 @@ export type SessionFile = {
     punch?: { enabled: boolean; in: number; out: number }
     groups?: Group[]
     markers?: Marker[]
+    tempoMap?: TempoPoint[]
     inputOffset?: number
     tracks: Array<{
       id: string

@@ -1,4 +1,5 @@
-import type { Clip, Track } from '../types'
+import type { Clip, TempoPoint, Track } from '../types'
+import { beatTicks } from '../lib/tempo'
 
 type Loop = { enabled: boolean; start: number; end: number }
 
@@ -7,6 +8,7 @@ export type EngineState = {
   loop: Loop
   bpm: number
   beatsPerBar: number
+  tempoMap: TempoPoint[]
 }
 
 type TrackNodes = {
@@ -141,6 +143,7 @@ export class Engine {
     loop: { enabled: false, start: 0, end: 8 },
     bpm: 120,
     beatsPerBar: 4,
+    tempoMap: [],
   }
 
   playing = false
@@ -155,7 +158,8 @@ export class Engine {
   private endTimer: number | null = null
   /** takes in progress: the arrangement keeps rolling while a take is open */
   private captures = 0
-  private metroNext = 0
+  private metroTicks: Array<{ time: number; bar: boolean }> = []
+  private metroIndex = 0
   private clickBuffer: AudioBuffer | null = null
   private accentBuffer: AudioBuffer | null = null
   private captureModule: Promise<void> | null = null
@@ -753,36 +757,42 @@ export class Engine {
 
   private startMetronome(fromPos: number, atTime: number) {
     if (this.metroTimer != null) window.clearInterval(this.metroTimer)
-    if (!this.metronome) return
-    const beat = 60 / this.state.bpm
-    this.metroNext = Math.ceil(fromPos / beat) * beat
-    const origin = atTime
+    const origin = atTime - fromPos
+    this.metroTicks = beatTicks(this.state, fromPos, fromPos + 900).map((t) => ({ time: t.time, bar: t.bar }))
+    this.metroIndex = 0
 
     const tick = () => {
       if (!this.playing) return
-      const lookahead = this.ctx.currentTime + 0.12
+      const horizon = this.ctx.currentTime + 0.15
       for (;;) {
-        const when = origin + (this.metroNext - fromPos)
-        if (when > lookahead) break
-        if (when >= this.ctx.currentTime) {
-          const bar = this.state.beatsPerBar
-          const idx = Math.round(this.metroNext / beat)
-          const src = this.ctx.createBufferSource()
-          src.buffer = idx % bar === 0 ? this.accentBuffer : this.clickBuffer
-          const g = this.ctx.createGain()
-          g.gain.value = 0.55
-          src.connect(g).connect(this.master)
-          src.start(when)
-          this.clicks.push(src)
-          src.onended = () => {
-            this.clicks = this.clicks.filter((c) => c !== src)
-          }
+        const beat = this.metroTicks[this.metroIndex]
+        if (!beat) break
+        const when = origin + beat.time
+        if (when > horizon) break
+        this.metroIndex += 1
+        if (when < this.ctx.currentTime - 0.02) continue
+        const src = this.ctx.createBufferSource()
+        src.buffer = beat.bar ? this.accentBuffer : this.clickBuffer
+        const g = this.ctx.createGain()
+        g.gain.value = 0.55
+        src.connect(g).connect(this.master)
+        src.start(when)
+        this.clicks.push(src)
+        src.onended = () => {
+          this.clicks = this.clicks.filter((c) => c !== src)
         }
-        this.metroNext += beat
       }
     }
     this.metroTimer = window.setInterval(tick, 25)
     tick()
+  }
+
+  /** Beat positions a metronome would play, for tests and for the ruler. */
+  debugBeats(from: number, until: number): Array<{ time: number; bar: boolean }> {
+    return beatTicks(this.state, from, until).map((t) => ({
+      time: Math.round(t.time * 1000) / 1000,
+      bar: t.bar,
+    }))
   }
 
   setMetronome(on: boolean) {

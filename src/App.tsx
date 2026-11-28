@@ -15,7 +15,8 @@ import {
   sortStems,
   type RecipeId,
 } from './lib/models'
-import { barsBeats, clamp, fmtDb, fmtShort, fmtTime } from './lib/format'
+import { clamp, fmtDb, fmtShort, fmtTime } from './lib/format'
+import { barsBeatsAt } from './lib/tempo'
 import type {
   AutomationPoint,
   Clip,
@@ -24,10 +25,12 @@ import type {
   SepCheck,
   SessionPayload,
   SnapMode,
+  TempoPoint,
   Track,
 } from './types'
 import { encodeWav } from './lib/wav'
 import { ACTION_LABELS, DEFAULT_KEYMAP, keyId, normalizeBinding, prettyBinding } from './lib/keymap'
+
 
 export default function App() {
   const engineRef = useRef<Engine | null>(null)
@@ -183,8 +186,9 @@ export default function App() {
       loop: project.loop,
       bpm: project.bpm,
       beatsPerBar: project.beatsPerBar,
+      tempoMap: project.tempoMap,
     })
-  }, [audibleTracks, engine, project.loop, project.bpm, project.beatsPerBar])
+  }, [audibleTracks, engine, project.loop, project.bpm, project.beatsPerBar, project.tempoMap])
 
   const refreshInputs = useCallback(async () => {
     try {
@@ -216,7 +220,7 @@ export default function App() {
       if (playheadRef.current) playheadRef.current.style.transform = `translateX(${x}px)`
       if (headRef.current) headRef.current.style.transform = `translateX(${x}px)`
       if (posRef.current) posRef.current.textContent = fmtTime(pos)
-      if (barRef.current) barRef.current.textContent = barsBeats(pos, project.bpm, project.beatsPerBar)
+      if (barRef.current) barRef.current.textContent = barsBeatsAt(projectRef.current, pos)
 
       const el = scrollerRef.current
       if (el && engine.playing) {
@@ -1043,6 +1047,7 @@ export default function App() {
       punch: project.punch,
       groups: project.groups,
       markers: project.markers,
+      tempoMap: project.tempoMap,
       inputOffset,
       audio,
       tracks: project.tracks.map((t) => ({
@@ -1079,6 +1084,7 @@ export default function App() {
         punch: project.punch,
         groups: project.groups,
         markers: project.markers,
+        tempoMap: project.tempoMap,
         inputOffset,
         speed: 1,
         audio,
@@ -1155,6 +1161,7 @@ export default function App() {
         tracks,
         groups: res.session.groups ?? [],
         markers: res.session.markers ?? [],
+        tempoMap: res.session.tempoMap ?? [],
         duration: projectDuration(tracks),
       }
       past.current = []
@@ -1228,6 +1235,7 @@ export default function App() {
         level: (id: string) => engine.trackLevel(id),
         params: (id: string) => engine.debugParams(id),
         segments: (id: string) => engine.debugSegments(id),
+        beats: (a: number, b: number) => engine.debugBeats(a, b),
         setLoopRange: (a: number, b: number) =>
           commit((p) => ({ ...p, loop: { enabled: true, start: a, end: b } })),
         recState: () => ({
@@ -1424,6 +1432,78 @@ export default function App() {
         : `Take promovido em ${range.from.toFixed(2)}–${range.to.toFixed(2)} s, com crossfade.`,
     )
   }, [commit, say, selectedClip])
+
+  /* ------------------------------------------------------------ tempo map */
+
+  /**
+   * The BPM field follows the playhead: on a tempo marker it rewrites that
+   * marker, elsewhere it changes the session tempo.
+   */
+  const setBpmEverywhere = useCallback(
+    (bpm: number) => {
+      const at = engine.getPosition()
+      commit((p) => {
+        const hit = p.tempoMap.find((t) => Math.abs(t.time - at) < 0.35)
+        if (!hit) return { ...p, bpm }
+        return {
+          ...p,
+          tempoMap: p.tempoMap.map((t) => (t.id === hit.id ? { ...t, bpm } : t)),
+        }
+      })
+      say(`Andamento ${bpm} BPM`)
+    },
+    [commit, engine, say],
+  )
+
+  const editTempo = useCallback(
+    (patch: Partial<TempoPoint> & { id?: string }, mode: 'add' | 'update' | 'remove') => {
+      commit((p) => {
+        if (mode === 'add') {
+          const time = patch.time ?? engine.getPosition()
+          const existing = p.tempoMap.find((t) => Math.abs(t.time - time) < 0.02)
+          const point: TempoPoint = {
+            id: existing?.id ?? uid('tp'),
+            time,
+            bpm: patch.bpm ?? p.bpm,
+            beatsPerBar: patch.beatsPerBar ?? p.beatsPerBar,
+          }
+          return {
+            ...p,
+            tempoMap: [...p.tempoMap.filter((t) => t.id !== point.id), point].sort((a, b) => a.time - b.time),
+          }
+        }
+        if (mode === 'remove') {
+          return { ...p, tempoMap: p.tempoMap.filter((t) => t.id !== patch.id) }
+        }
+        return {
+          ...p,
+          tempoMap: p.tempoMap
+            .map((t) => (t.id === patch.id ? { ...t, ...patch } : t))
+            .sort((a, b) => a.time - b.time),
+        }
+      })
+      if (mode === 'add') {
+        say(`Andamento ${patch.bpm ?? projectRef.current.bpm} BPM marcado em ${(patch.time ?? engine.getPosition()).toFixed(2)} s`)
+      }
+    },
+    [commit, engine, say],
+  )
+
+  const setSigEverywhere = useCallback(
+    (beatsPerBar: number) => {
+      const at = engine.getPosition()
+      commit((p) => {
+        const hit = p.tempoMap.find((t) => Math.abs(t.time - at) < 0.35)
+        if (!hit) return { ...p, beatsPerBar }
+        return {
+          ...p,
+          tempoMap: p.tempoMap.map((t) => (t.id === hit.id ? { ...t, beatsPerBar } : t)),
+        }
+      })
+      say(`Compasso ${beatsPerBar}/4`)
+    },
+    [commit, engine, say],
+  )
 
   /* ---------------------------------------------------------------- punch */
 
@@ -1834,6 +1914,9 @@ export default function App() {
         case 'comp':
           promoteComp()
           break
+        case 'tempo':
+          editTempo({ bpm: projectRef.current.bpm }, 'add')
+          break
         case 'save':
           void saveSession(false)
           break
@@ -1868,6 +1951,7 @@ export default function App() {
       commit,
       deleteSelected,
       duplicateTrack,
+      editTempo,
       engine,
       openSession,
       patchPunch,
@@ -2044,6 +2128,7 @@ export default function App() {
           onAutoRemove={removeAutoPoint}
           onAutomationToggle={(id) => setAutoTrack((prev) => (prev === id ? null : id))}
           onPunch={patchPunch}
+          onTempo={editTempo}
           onComp={promoteComp}
           onPunchToggle={() => patchPunch({ enabled: !project.punch.enabled })}
           onMoveClip={moveClip}
@@ -2172,7 +2257,8 @@ export default function App() {
         onPlay={() => void togglePlay()}
         onStop={stopAll}
         onRecord={() => void toggleRecord()}
-        onBpm={(v) => commit((p) => ({ ...p, bpm: v }))}
+        onBpm={(v) => setBpmEverywhere(v)}
+        onSig={(v) => setSigEverywhere(v)}
         onLoop={() => commit((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } }))}
         onMetro={() =>
           setMetro((m) => {

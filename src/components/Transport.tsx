@@ -33,6 +33,7 @@ type Props = {
   onStop: () => void
   onRecord: () => void
   onBpm: (v: number) => void
+  onSig: (v: number) => void
   onLoop: () => void
   onMetro: () => void
   onZoom: (v: number) => void
@@ -70,6 +71,7 @@ export function Transport({
   onStop,
   onRecord,
   onBpm,
+  onSig,
   onLoop,
   onMetro,
   onZoom,
@@ -159,9 +161,19 @@ export function Transport({
             aria-label="Andamento em BPM"
           />
           <span>BPM</span>
-          <span className="sig">
-            {beatsPerBar}/4
-          </span>
+          <select
+            className="sigsel mono"
+            value={beatsPerBar}
+            onChange={(e) => onSig(Number(e.target.value))}
+            aria-label="Fórmula de compasso"
+            title="Fórmula de compasso (o marcador de andamento no playhead muda junto)"
+          >
+            {[2, 3, 4, 5, 6, 7].map((n) => (
+              <option key={n} value={n}>
+                {n}/4
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 

@@ -103,6 +103,19 @@ estéreo na taxa do motor.
 Com um canal armado, a entrada da interface é aberta para **medir nível** e, se você
 quiser, para **monitorar** (`MON`). A monitoração vem desligada para não dar microfonia.
 
+## Mapa de andamento
+
+A régua aceita mudanças de andamento e de compasso ao longo da música:
+
+- `Y` marca uma mudança **no playhead** — o marcador aparece na régua com o BPM
+- com o playhead em cima de um marcador, o campo **BPM** e o seletor **x/4** editam
+  aquele marcador (fora dele, editam a sessão)
+- arraste o marcador para mover; clique direito remove
+- a **grade**, o **metrônomo**, o **snap** e o contador `compasso.batido.tick` seguem o
+  andamento vigente na posição, não o da sessão
+
+Cada marcador começa um **compasso novo**, então a régua nunca acumula resto de batida.
+
 ## Atalhos
 
 | Tecla | Ação |
@@ -114,6 +127,11 @@ quiser, para **monitorar** (`MON`). A monitoração vem desligada para não dar 
 | `T` | novo canal |
 | `S` | dividir o clipe no playhead |
 | `D` | duplicar o canal |
+| `C` | comp: promover o take selecionado na janela |
+| `P` | ligar/desligar o punch |
+| `[` / `]` | marcar punch in / out |
+| `M` | marcador no playhead |
+| `Y` | mudança de andamento no playhead |
 | `Ctrl+S` | salvar a sessão |
 | `Ctrl+O` | abrir uma sessão |
 | `Home` | voltar ao início |

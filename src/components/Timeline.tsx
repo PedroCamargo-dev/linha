@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import type { AutomationPoint, Clip, Group, Project, SnapMode, Track } from '../types'
+import type { AutomationPoint, Clip, Group, Project, SnapMode, TempoPoint, Track } from '../types'
+import { beatTicks, snapStepAt, tempoSegments } from '../lib/tempo'
 import { clamp, fmtShort } from '../lib/format'
 import { getPeaks } from '../audio/peaks'
 
@@ -39,6 +40,7 @@ type Props = {
   onPunch: (patch: Partial<Project['punch']>) => void
   onPunchToggle: () => void
   onComp: () => void
+  onTempo: (patch: Partial<TempoPoint> & { id?: string }, mode: 'add' | 'update' | 'remove') => void
   onMoveClip: (trackId: string, clipId: string, start: number) => void
   onSelectClip: (id: string | null, additive?: boolean) => void
   onRetrackClip: (clipId: string, toTrackId: string) => void
@@ -93,6 +95,7 @@ export function Timeline(props: Props) {
     onPunch,
     onPunchToggle,
     onComp,
+    onTempo,
     onMoveClip,
     onSelectClip,
     onRetrackClip,
@@ -120,11 +123,9 @@ export function Timeline(props: Props) {
     empty,
   } = props
 
-  const beat = 60 / project.bpm
-  const bar = beat * project.beatsPerBar
-  const snapStep = snap === 'off' ? 0 : snap === 'bar' ? bar : beat
-  const barPx = bar * pps
-  const beatPx = beat * pps
+  const segments = useMemo(() => tempoSegments(project), [project.bpm, project.beatsPerBar, project.tempoMap])
+  const baseBeat = 60 / project.bpm
+  const bar = baseBeat * project.beatsPerBar
   const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth))
   useEffect(() => {
     const onResize = () => setViewport(window.innerWidth)
@@ -137,13 +138,17 @@ export function Timeline(props: Props) {
 
   const span = width / pps
   const labels = useMemo(() => {
-    const stride = Math.max(1, Math.ceil(72 / Math.max(1, barPx)))
+    const bars = beatTicks(project, 0, span).filter((t) => t.bar)
     const out: Array<{ t: number; bar: number }> = []
-    for (let i = 0; i * bar <= span; i += stride) {
-      out.push({ t: i * bar, bar: i + 1 })
+    let lastX = -999
+    for (const b of bars) {
+      const x = b.time * pps
+      if (x - lastX < 74) continue
+      lastX = x
+      out.push({ t: b.time, bar: b.barIndex + 1 })
     }
     return out
-  }, [bar, barPx, span])
+  }, [pps, project, span])
 
   const rows: Array<
     { type: 'group'; group: Group } | { type: 'track'; track: Track; index: number }
@@ -210,8 +215,9 @@ export function Timeline(props: Props) {
       const rect = rulerRef.current?.getBoundingClientRect()
       if (!rect) return
       const t = clamp((ev.clientX - rect.left) / pps, 0, span)
-      if (edge === 'l') onLoop({ start: Math.min(t, project.loop.end - beat / 2) })
-      else onLoop({ end: Math.max(t, project.loop.start + beat / 2) })
+      const step = snapStepAt(project, t, 'beat')
+      if (edge === 'l') onLoop({ start: Math.min(t, project.loop.end - step / 2) })
+      else onLoop({ end: Math.max(t, project.loop.start + step / 2) })
     }
     const up = () => {
       window.removeEventListener('pointermove', move)
@@ -221,10 +227,7 @@ export function Timeline(props: Props) {
     window.addEventListener('pointerup', up)
   }
 
-  const gridStyle = {
-    backgroundImage: `repeating-linear-gradient(90deg, rgba(232,229,217,0.17) 0 1px, transparent 1px ${barPx}px), repeating-linear-gradient(90deg, rgba(232,229,217,0.055) 0 1px, transparent 1px ${beatPx}px)`,
-    backgroundSize: `${barPx}px 100%, ${beatPx}px 100%`,
-  } as const
+  const gridStyle: React.CSSProperties = {}
 
   return (
     <div
@@ -250,6 +253,38 @@ export function Timeline(props: Props) {
                 <span>{l.bar}</span>
               </div>
             ))}
+            {project.tempoMap.map((tp) => (
+              <button
+                key={tp.id}
+                className="tempomark"
+                style={{ left: tp.time * pps }}
+                title={`${tp.bpm} BPM · ${tp.beatsPerBar}/4 — arraste para mover, clique direito remove`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSeek(tp.time)
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  onTempo({ id: tp.id }, 'remove')
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  const rect = rulerRef.current?.getBoundingClientRect()
+                  if (!rect) return
+                  const move = (ev: PointerEvent) =>
+                    onTempo({ id: tp.id, time: Math.max(0, (ev.clientX - rect.left) / pps) }, 'update')
+                  const up = () => {
+                    window.removeEventListener('pointermove', move)
+                    window.removeEventListener('pointerup', up)
+                  }
+                  window.addEventListener('pointermove', move)
+                  window.addEventListener('pointerup', up)
+                }}
+              >
+                {tp.bpm}
+              </button>
+            ))}
+
             {project.punch.out > project.punch.in && (
               <div
                 className={`punchband${project.punch.enabled ? ' on' : ''}`}
@@ -416,7 +451,26 @@ export function Timeline(props: Props) {
                 onAutomation={() => onAutomationToggle(row.track.id)}
                 autoOpen={autoTrack === row.track.id}
               />
-              <div className="lane" data-track-id={row.track.id} style={{ width, ...gridStyle }}>
+              <div className="lane" data-track-id={row.track.id} style={{ width }}>
+                {segments.map((seg, i) => {
+                  const from = Math.max(0, seg.from)
+                  const to = Math.min(span, seg.to === Infinity ? span : seg.to)
+                  if (to <= from) return null
+                  const beatPx = (60 / seg.bpm) * pps
+                  const barPx = beatPx * seg.beatsPerBar
+                  return (
+                    <div
+                      key={`${seg.from}-${i}`}
+                      className="gridseg"
+                      style={{
+                        left: from * pps,
+                        width: (to - from) * pps,
+                        backgroundImage: `repeating-linear-gradient(90deg, rgba(232,229,217,0.17) 0 1px, transparent 1px ${barPx}px), repeating-linear-gradient(90deg, rgba(232,229,217,0.055) 0 1px, transparent 1px ${beatPx}px)`,
+                        backgroundSize: `${barPx}px 100%, ${beatPx}px 100%`,
+                      }}
+                    />
+                  )
+                })}
                 {autoTrack === row.track.id && (
                   <AutomationLayer
                     track={row.track}
@@ -435,7 +489,7 @@ export function Timeline(props: Props) {
                     clip={clip}
                     track={row.track}
                     pps={pps}
-                    beat={snapStep || beat}
+                    snapStep={(t) => snapStepAt(project, t, snap)}
                     selected={selectedIds.includes(clip.id)}
                     onMove={onMoveClip}
                     onTrim={onTrimClip}
@@ -476,6 +530,12 @@ export function Timeline(props: Props) {
               </button>
               <button onClick={onComp} title="Promover o take selecionado na janela (C)">
                 comp <b>C</b>
+              </button>
+              <button
+                onClick={() => onTempo({ bpm: project.bpm }, 'add')}
+                title="Mudança de andamento no playhead (Y)"
+              >
+                andamento <b>Y</b>
               </button>
               <button
                 onClick={onPunchToggle}
@@ -525,7 +585,7 @@ type ClipProps = {
   clip: Clip
   track: Track
   pps: number
-  beat: number
+  snapStep: (t: number) => number
   selected: boolean
   onMove: (trackId: string, clipId: string, start: number) => void
   onTrim: (trackId: string, clipId: string, patch: Partial<Clip>) => void
@@ -533,7 +593,7 @@ type ClipProps = {
   onRetrack: (clipId: string, toTrackId: string) => void
 }
 
-function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect, onRetrack }: ClipProps) {
+function ClipView({ clip, track, pps, snapStep, selected, onMove, onTrim, onSelect, onRetrack }: ClipProps) {
   const hex = trackHex(track.color)
   const peak = getPeaks(clip.bufferId)?.peak ?? 0
   const peakDb = peak > 0 ? `${(20 * Math.log10(peak)).toFixed(1).replace('-', '−')} dB` : 'mudo'
@@ -551,7 +611,8 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect, 
     const move = (ev: PointerEvent) => {
       const dt = (ev.clientX - startX) / pps
       lastY = ev.clientY
-      const snapped = Math.max(0, Math.round((origin + dt) / beat) * beat)
+      const stepAt = snapStep(origin + dt) || 0.0001
+      const snapped = Math.max(0, Math.round((origin + dt) / stepAt) * stepAt)
       onMove(track.id, clip.id, snapped)
     }
     const up = () => {
@@ -584,7 +645,8 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect, 
           const move = (ev: PointerEvent) => {
             const dt = (ev.clientX - startX) / pps
             const d = Math.max(-o.duration + 0.05, Math.min(dt, o.offset))
-            const snapped = Math.round(d / beat) * beat
+            const st = snapStep(o.start) || 0.0001
+            const snapped = Math.round(d / st) * st
             onTrim(track.id, clip.id, {
               start: o.start + snapped,
               offset: Math.max(0, o.offset + snapped),
@@ -604,11 +666,12 @@ function ClipView({ clip, track, pps, beat, selected, onMove, onTrim, onSelect, 
         onPointerDown={(e) => {
           e.stopPropagation()
           const startX = e.clientX
-          const o = { duration: clip.duration }
+          const o = { start: clip.start, duration: clip.duration }
           const maxDur = (getBufferDuration(clip.bufferId) || Infinity) - clip.offset
           const move = (ev: PointerEvent) => {
             const dt = (ev.clientX - startX) / pps
-            const snapped = Math.round((o.duration + dt) / beat) * beat
+            const st = snapStep(o.start + o.duration) || 0.0001
+            const snapped = Math.round((o.duration + dt) / st) * st
             onTrim(track.id, clip.id, {
               duration: Math.max(0.05, Math.min(maxDur, snapped)),
             })

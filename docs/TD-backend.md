@@ -239,6 +239,21 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F15 — Tempo map — **implementado (andamento e compasso)**
+
+`Project.tempoMap[{time,bpm,beatsPerBar}]`. O motor não agenda por batida (os clipes já estão
+em segundos), mas tudo o que é musical consulta o mapa: `beatTicks` gera a grade e as batidas
+do metrônomo, `snapStepAt` dá o passo de encaixe, `barsBeatsAt` alimenta o contador da
+transporte. Cada marcador reinicia o compasso, então não há deriva de resto.
+
+Medido: sessão a 128 BPM; marcador em 4 s levado a 60 BPM ⇒ batidas 0.469 s até 3.75 s e
+1.000 s depois de 4 s; grade do primeiro trecho com compasso de 63.75 px e do segundo com
+136 px; contador `1.1.1 → 3.1.2 → 4.1.1 → 5.1.1`. Com 96 BPM e 3/4 no mesmo ponto, os
+compassos caem em 4 / 5.875 / 7.75 / 9.625 s. `tempoMap` sobrevive a salvar e reabrir.
+
+Falta: andamento por seleção ("aplicar a320 marcador"), curva de aceleração/ritardando e
+mudanças de fórmula quebradas (5/8, 7/8).
+
 ### F14 — Comping — **implementado (take ativo + regiões)**
 
 `Track.comp[{from,to,clipId}]`. O motor resolve o dono de cada instante: a região, se houver,

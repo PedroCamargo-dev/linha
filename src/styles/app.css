@@ -2010,3 +2010,43 @@
   color: var(--chalk-3);
   margin-left: auto;
 }
+
+.gridseg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.tempomark {
+  position: absolute;
+  top: 1px;
+  transform: translateX(-2px);
+  height: 13px;
+  padding: 0 4px;
+  border: 1px solid var(--c2);
+  border-radius: 2px 2px 0 0;
+  background: var(--board);
+  color: var(--c2);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 8px;
+  line-height: 11px;
+  cursor: ew-resize;
+  z-index: 6;
+}
+.tempomark:hover {
+  background: var(--c2);
+  color: var(--board);
+}
+.sigsel {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--chalk-2);
+  font-family: 'Azeret Mono', monospace;
+  font-size: 10px;
+  padding: 0 2px;
+  cursor: ns-resize;
+}
+.sigsel:hover {
+  border-color: var(--line);
+}
