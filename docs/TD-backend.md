@@ -239,6 +239,20 @@ Formato sugerido:
 Enquanto isso, o app **detecta e degrada**: sem `audio-separator`, a receita “Banda
 completa” fica desabilitada com a explicação na folha, e as outras continuam.
 
+### F35 — Item 2 (plugins) — **adiado por decisão do usuário**
+
+Registrado em 28/11: o usuário pediu para anotar e **não** implementar agora. Não é um item
+dropado; é adiado. O que falta, quando for retomado:
+
+1. processo host nativo (C++/JUCE) carregando VST3 (e depois CLAP/AU no Mac), com o áudio
+   atravessando por SharedArrayBuffer/IPC em blocos;
+2. editor de parâmetros genérico no renderer (o editor do plugin não roda no Chromium);
+3. PDC: cada plugin informa atraso e o motor desloca o material por amostras;
+4. isolamento: se o host morrer, o app continua e oferece recarregar o plugin.
+
+Nada disso é alcançável só com Web Audio; o README declara o limite e o fluxo alternativo
+(exportar stems, processar fora, reimportar).
+
 ### F34 — Contador de falhas de áudio — **implementado**
 
 O Chromium não expõe underrun, mas expõe o relógio de áudio. `GlitchMonitor` amostra

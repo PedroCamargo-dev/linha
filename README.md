@@ -334,7 +334,16 @@ o mesmo objeto de mensagem.
 Limites honestos: **acima de ~200 faixas simultâneas** o relógio começa a atrasar; não há
 ASIO/JACK (o navegador usa o backend do sistema), então latência e tamanho de buffer são os
 que o Chromium escolher. Web Audio não expõe contador de underruns — a evidência é o relógio
-de áudio contra o relógio de parede.
+de áudio contra o relógio de parede, contado no rodapé.
+
+### Plugins (decisão adiada)
+
+O item "suporte a plugins" (VST3/AU/CLAP, compensação de latência, isolamento de crash) **não
+está implementado e a decisão foi adiar, não dropar**. Não existe caminho dentro do Chromium:
+carregar binário nativo exige um processo host em C++ falando com o grafo por IPC/SharedArrayBuffer,
+e PDC exige compensar atraso por amostras — nada disso é exposto pelo Web Audio. Quando for
+retomado, o escopo mínimo é: host VST3 separado, editor de parâmetros próprio, PDC no motor e
+reaper de crash. Até lá, o fluxo é exportar stems, processar em outro host e reimportar.
 
 ## Estrutura
 
