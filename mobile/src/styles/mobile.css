@@ -1,0 +1,43 @@
+/* Tela temporária de esqueleto — tokens de src/styles/tokens.css, sem glow, raio <= 2px. */
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--board);
+  color: var(--chalk);
+  font-family: 'Archivo', system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.mobile-board {
+  min-height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: var(--board);
+  text-align: center;
+}
+
+.wordmark {
+  font-family: 'Archivo', system-ui, sans-serif;
+  font-size: 44px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  color: var(--chalk);
+}
+
+.tagline {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--chalk-2);
+}

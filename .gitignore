@@ -12,3 +12,10 @@ resources/linha-sep/*
 !resources/linha-sep/.gitkeep
 __pycache__/
 *.pyc
+
+# Capacitor / Android mobile
+dist-mobile/
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
