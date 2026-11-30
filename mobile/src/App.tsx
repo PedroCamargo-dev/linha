@@ -2,9 +2,10 @@
 // Navegação simples por estado: home | model | diagnostics | about.
 // Model/Diagnostics/About são placeholders mínimos (Tasks 5 e 15 substituem). Sem funcionalidade falsa.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import ScreenHeader from './components/ScreenHeader'
-import HomeScreen from './screens/HomeScreen'
+import HomeScreen, { MODEL_STATUS_NOT_DOWNLOADED } from './screens/HomeScreen'
+import { LinhaSeparator, formatModelStatus } from './lib/native'
 
 export type Screen = 'home' | 'model' | 'diagnostics' | 'about'
 
@@ -19,6 +20,22 @@ function noop() {}
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
+  // Status real do modelo (plugin LinhaSeparator); padrão quando indisponível.
+  const [modelStatus, setModelStatus] = useState<string>(MODEL_STATUS_NOT_DOWNLOADED)
+
+  useEffect(() => {
+    let active = true
+    LinhaSeparator.modelStatus()
+      .then((info) => {
+        if (active) setModelStatus(formatModelStatus(info))
+      })
+      .catch(() => {
+        // sem plugin/navegador: mantém o padrão "Modelo ainda não baixado"
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   if (screen === 'home') {
     return (
@@ -27,6 +44,7 @@ export default function App() {
         onOpenModel={() => setScreen('model')}
         onOpenDiagnostics={() => setScreen('diagnostics')}
         onOpenAbout={() => setScreen('about')}
+        modelStatus={modelStatus}
       />
     )
   }

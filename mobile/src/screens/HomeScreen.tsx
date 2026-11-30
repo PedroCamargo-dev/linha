@@ -5,7 +5,7 @@
 import ScreenHeader from '../components/ScreenHeader'
 import SessionRow, { type SessionRowProps } from '../components/SessionRow'
 
-/** Status do modelo — hardcoded por ora; Task 5 torna real. */
+/** Padrão quando o status real ainda não foi lido. */
 export const MODEL_STATUS_NOT_DOWNLOADED = 'Modelo ainda não baixado'
 
 export interface HomeScreenProps {
@@ -17,6 +17,8 @@ export interface HomeScreenProps {
   onOpenAbout: () => void
   /** Sessões a listar; vazio/omitido mostra o estado vazio. (Task 6 fornece.) */
   sessions?: SessionRowProps[]
+  /** Status do modelo; padrão "Modelo ainda não baixado". */
+  modelStatus?: string
 }
 
 export default function HomeScreen({
@@ -25,6 +27,7 @@ export default function HomeScreen({
   onOpenDiagnostics,
   onOpenAbout,
   sessions = [],
+  modelStatus = MODEL_STATUS_NOT_DOWNLOADED,
 }: HomeScreenProps) {
   return (
     <main className="mobile-board home-screen">
@@ -32,7 +35,7 @@ export default function HomeScreen({
 
       <section className="home-body" aria-label="Início">
         <p className="model-status" role="status">
-          {MODEL_STATUS_NOT_DOWNLOADED}
+          {modelStatus}
         </p>
 
         <button type="button" className="btn btn-primary" onClick={onChooseMusic}>
