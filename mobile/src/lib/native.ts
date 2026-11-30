@@ -74,6 +74,26 @@ export interface SessionStateResult {
   running: boolean
 }
 
+/** Opções de `renderMix`. */
+export interface RenderMixOptions {
+  /** Id da sessão já separada; lê `sessions/<id>/stems/*.wav`. */
+  sessionId: string
+  /** Ganho por stem, 0..1. */
+  gains: Record<Stem, number>
+  /** Mute por stem. */
+  mutes: Record<Stem, boolean>
+  /** Solo por stem. */
+  solos: Record<Stem, boolean>
+  /** Pan por stem, -1..1. */
+  pans: Record<Stem, number>
+}
+
+/** Resultado de `renderMix`; `path` é relativo a `filesDir`. */
+export interface RenderMixResult {
+  /** `sessions/<id>/mix.wav`. */
+  path: string
+}
+
 /** Opções de `separate`. */
 export interface SeparateOptions {
   /** Id da sessão já importada; vira `sessions/<id>`. */
@@ -100,6 +120,8 @@ export interface LinhaSeparatorPlugin {
   cancelSeparation(): Promise<void>
   /** Estado nativo da sessão e se ela está separando agora. */
   sessionState(options: { sessionId: string }): Promise<SessionStateResult>
+  /** Soma os stems em `sessions/<id>/mix.wav` com ganho, mute, solo e pan. */
+  renderMix(options: RenderMixOptions): Promise<RenderMixResult>
   /** Assina o progresso do download. */
   addListener(
     event: 'downloadProgress',
