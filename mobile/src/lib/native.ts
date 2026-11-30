@@ -143,6 +143,33 @@ export function formatModelStatus(info: ModelStatus): string {
 }
 
 /**
+ * Mensagem em pt-BR de uma falha de separação. O nativo manda a razão; quando
+ * não há mensagem útil, devolve um texto genérico. Pura.
+ */
+export function separationErrorText(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message
+  if (typeof err === 'object' && err !== null) {
+    const message = (err as { message?: unknown }).message
+    if (typeof message === 'string' && message) return message
+  } else if (typeof err === 'string' && err) {
+    return err
+  }
+  return 'Falha na separação.'
+}
+
+/**
+ * true quando a rejeição de `separate` é o cancelamento pedido pelo usuário
+ * (`ERR_CANCELLED` no plugin). Pura.
+ */
+export function isSeparationCancelled(err: unknown): boolean {
+  if (typeof err === 'object' && err !== null) {
+    const code = (err as { code?: unknown }).code
+    if (typeof code === 'string' && /cancel/i.test(code)) return true
+  }
+  return /cancel/i.test(separationErrorText(err))
+}
+
+/**
  * Assina `downloadProgress` e devolve um cancelamento síncrono e idempotente,
  * adequado ao `return` de um `useEffect`.
  */
