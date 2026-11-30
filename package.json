@@ -28,6 +28,7 @@
     "cap:sync": "npm run build:mobile && cap sync android",
     "android:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug",
     "android:test": "cd android && ./gradlew testDebugUnitTest",
+    "apk": "bash scripts/build-apk.sh",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

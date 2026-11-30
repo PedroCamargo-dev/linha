@@ -73,6 +73,69 @@ linha
 
 ---
 
+## 📱 Android (APK)
+
+A versão Android usa o mesmo motor Demucs em ONNX, portado para Kotlin, e roda
+como um app Capacitor separado (`app.linha.mobile`). O app desktop (Electron)
+**não mudou**: `npm run dev`, `npm run dist:linux` e `npm run dist:win`
+continuam iguais.
+
+### Requisitos
+
+- **Android 8.0+** (API 26).
+- **6 GB de RAM recomendados.** Em aparelhos de 4 GB o app avisa que a
+  separação pode falhar: o `lmkd` pode encerrar o processo durante o ONNX
+  (RSS de ~3 GB observado no emulador de 4 GB). Abaixo de 3,5 GiB a separação
+  é bloqueada; importar e ouvir continuam liberados.
+- **Espaço livre:** cerca de 1,2 GB para importar os 10 minutos máximos com o
+  modelo já baixado (o áudio de trabalho ocupa bem mais que o arquivo
+  original).
+
+### Instalar
+
+1. Gere ou baixe `release/linha-0.3.0-debug.apk`.
+2. No aparelho, permita instalar apps de fontes desconhecidas para o app de
+   arquivos/navegador usado para abrir o APK.
+3. Abra o APK e confirme a instalação. Via `adb`:
+
+   ```bash
+   adb install -r release/linha-0.3.0-debug.apk
+   ```
+
+### Primeira execução e limites
+
+- Na **primeira execução** o app baixa o modelo `htdemucs_6s_fp16weights.onnx`
+  (**136 MB**). É preciso internet só nessa hora; o download é retomável.
+- Depois do download, o app funciona **offline**.
+- Arquivos de até **10 minutos** (600 s) podem ser importados; acima disso o
+  app recusa antes de copiar.
+- O resultado são 6 stems (vocal, bateria, baixo, outros, piano e guitarra),
+  com player sincronizado, mute/solo, volume/pan, timeline e compartilhamento
+  do mix ou de um stem individual.
+
+### Build (desenvolvedores)
+
+Pré-requisitos: Node.js, JDK 21 e Android SDK 36 — o passo a passo local está
+em [`docs/android-setup.md`](docs/android-setup.md).
+
+```bash
+npm install
+npm run apk     # build:mobile + cap sync + ./gradlew assembleDebug
+# APK: release/linha-0.3.0-debug.apk
+```
+
+Testes JVM do port Kotlin:
+
+```bash
+npm run android:test   # ./gradlew testDebugUnitTest
+```
+
+Os números do teste golden (Kotlin × Python), o E2E no emulador e o checklist
+pendente de aparelho físico estão em
+[`docs/apk-validation.md`](docs/apk-validation.md).
+
+---
+
 ## ⚙️ Requisitos do Sistema
 
 ### Mínimos
