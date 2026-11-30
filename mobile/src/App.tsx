@@ -1,10 +1,11 @@
 // Casca mobile da Linha APK v1.
 // Navegação simples por estado: home | model | diagnostics | about.
-// Model/Diagnostics/About são placeholders mínimos (Tasks 5 e 15 substituem). Sem funcionalidade falsa.
+// Model já usa a tela real; Diagnostics/About são placeholders mínimos (Task 15 substitui).
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import ScreenHeader from './components/ScreenHeader'
 import HomeScreen, { MODEL_STATUS_NOT_DOWNLOADED } from './screens/HomeScreen'
+import ModelScreen from './screens/ModelScreen'
 import { LinhaSeparator, formatModelStatus } from './lib/native'
 
 export type Screen = 'home' | 'model' | 'diagnostics' | 'about'
@@ -23,19 +24,28 @@ export default function App() {
   // Status real do modelo (plugin LinhaSeparator); padrão quando indisponível.
   const [modelStatus, setModelStatus] = useState<string>(MODEL_STATUS_NOT_DOWNLOADED)
 
-  useEffect(() => {
-    let active = true
+  const refreshModelStatus = useCallback(() => {
     LinhaSeparator.modelStatus()
-      .then((info) => {
-        if (active) setModelStatus(formatModelStatus(info))
-      })
+      .then((info) => setModelStatus(formatModelStatus(info)))
       .catch(() => {
         // sem plugin/navegador: mantém o padrão "Modelo ainda não baixado"
       })
-    return () => {
-      active = false
-    }
   }, [])
+
+  useEffect(() => {
+    refreshModelStatus()
+  }, [refreshModelStatus])
+
+  if (screen === 'model') {
+    return (
+      <ModelScreen
+        onBack={() => setScreen('home')}
+        onChanged={() => {
+          refreshModelStatus()
+        }}
+      />
+    )
+  }
 
   if (screen === 'home') {
     return (

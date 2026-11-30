@@ -102,11 +102,18 @@ body {
   min-height: 44px;
   min-width: 44px;
   padding: 0 16px;
+  border: 1px solid var(--line-2);
   border-radius: 1px;
+  background: transparent;
+  color: var(--chalk);
   font: inherit;
   font-weight: 600;
   letter-spacing: 0.01em;
   cursor: pointer;
+}
+
+.btn:active {
+  background: var(--line);
 }
 
 .btn-primary {
@@ -250,6 +257,117 @@ body {
 .footer-link:active {
   background: var(--line);
   color: var(--chalk);
+}
+
+/* ---------- modelo ---------- */
+
+.model-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  color: var(--chalk);
+}
+
+.model-meta {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.model-meta > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.model-meta dt {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--chalk-3);
+}
+
+.model-meta dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  text-align: right;
+  color: var(--chalk);
+  overflow-wrap: anywhere;
+}
+
+.model-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.model-progress p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--chalk-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.model-progress progress {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 1px;
+  background: var(--board-2);
+}
+
+.model-progress progress::-webkit-progress-bar {
+  background: var(--board-2);
+}
+
+.model-progress progress::-webkit-progress-value {
+  background: var(--chalk-2);
+}
+
+.model-progress progress::-moz-progress-bar {
+  background: var(--chalk-2);
+}
+
+.model-delete-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.model-delete-confirm p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--chalk-2);
+}
+
+.model-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.model-actions .btn {
+  flex: 1 1 0;
+}
+
+.model-message {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--chalk-2);
+}
+
+.model-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--chalk-3);
 }
 
 /* ---------- placeholders ---------- */
