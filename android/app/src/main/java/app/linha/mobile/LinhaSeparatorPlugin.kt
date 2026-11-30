@@ -1,5 +1,10 @@
 package app.linha.mobile
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -13,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Plugin Capacitor `LinhaSeparator`. */
@@ -21,12 +28,43 @@ class LinhaSeparatorPlugin : Plugin() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cancelRequested = AtomicBoolean(false)
+    private val notificationRequested = AtomicBoolean(false)
 
     @Volatile
     private var downloadJob: Job? = null
 
     private val repository: ModelRepository
         get() = ModelRepository(File(context.filesDir, "models"))
+
+    private val sessionsDir: File
+        get() = File(context.filesDir, "sessions")
+
+    /**
+     * Ao carregar, converte todo `native-state.json` em `running` que não
+     * pertence a este processo em `error` ("Separação interrompida") e passa a
+     * repassar o progresso do serviço para o JS.
+     */
+    override fun load() {
+        super.load()
+        try {
+            SessionStateStore.recoverInterrupted(sessionsDir)
+        } catch (_: Exception) {
+            // Sem acesso às sessões agora; a próxima carga tenta de novo.
+        }
+        scope.launch {
+            SeparationBus.events.filterNotNull().collect { event ->
+                if (event is SeparationEvent.Progress) {
+                    val data = JSObject()
+                    data.put("sessionId", event.sessionId)
+                    data.put("stage", event.stage)
+                    data.put("chunk", event.chunk)
+                    data.put("chunks", event.chunks)
+                    data.put("elapsedSec", event.elapsedSec)
+                    notifyListeners("progress", data)
+                }
+            }
+        }
+    }
 
     /** `modelStatus`: status do modelo em `files/models`. */
     @PluginMethod
@@ -167,8 +205,161 @@ class LinhaSeparatorPlugin : Plugin() {
         }
     }
 
+    /**
+     * `separate`: inicia (ou acompanha) a separação da sessão no serviço em
+     * primeiro plano. Resolve `{stems: {stem: caminho relativo}, elapsedSec}`
+     * quando o serviço publica `Done` e rejeita no `Error`. Com a mesma sessão
+     * já em execução, apenas espera; com outra, rejeita `busy`.
+     */
+    @PluginMethod
+    fun separate(call: PluginCall) {
+        val sessionId = validSessionId(call.getString("sessionId"))
+        if (sessionId == null) {
+            call.reject("Sessão inválida", "ERR_ARGS")
+            return
+        }
+
+        val threads = call.getInt("threads") ?: OnnxInfer.DEFAULT_THREADS
+        if (threads < 1) {
+            call.reject("threads deve ser >= 1", "ERR_ARGS")
+            return
+        }
+
+        if (!File(sessionsDir, sessionId).isDirectory) {
+            call.reject("Sessão não encontrada", "ERR_SESSION")
+            return
+        }
+        if (!repository.status().present) {
+            call.reject("Modelo ainda não baixado", "ERR_MODEL")
+            return
+        }
+
+        val alreadyRunning = SeparationRuntime.isRunning(sessionId)
+        if (!alreadyRunning && SeparationRuntime.runningSessionId != null) {
+            call.reject("Outra separação em andamento", "busy")
+            return
+        }
+
+        if (!alreadyRunning) {
+            // Reserva antes de iniciar: duas chamadas simultâneas não podem
+            // disparar dois serviços para sessões diferentes.
+            if (!SeparationRuntime.claim(sessionId)) {
+                call.reject("Outra separação em andamento", "busy")
+                return
+            }
+            requestNotificationPermission()
+            try {
+                SeparationBus.reset()
+                SeparationService.start(context, sessionId, threads)
+            } catch (error: Exception) {
+                SeparationRuntime.clear(sessionId)
+                call.reject(
+                    error.message ?: "Não foi possível iniciar a separação",
+                    "ERR_START",
+                )
+                return
+            }
+        }
+
+        call.setKeepAlive(true)
+        scope.launch { awaitSeparation(call, sessionId) }
+    }
+
+    /** `cancelSeparation`: pede ao serviço para parar e apagar os parciais. */
+    @PluginMethod
+    fun cancelSeparation(call: PluginCall) {
+        if (SeparationRuntime.runningSessionId != null) {
+            SeparationService.cancel(context)
+        }
+        call.resolve()
+    }
+
+    /** `sessionState`: estado nativo da sessão + se ela está separando agora. */
+    @PluginMethod
+    fun sessionState(call: PluginCall) {
+        val sessionId = validSessionId(call.getString("sessionId"))
+        if (sessionId == null) {
+            call.reject("Sessão inválida", "ERR_ARGS")
+            return
+        }
+
+        val state = SessionStateStore.read(File(sessionsDir, sessionId))
+        val result = JSObject()
+        result.put("state", state?.state ?: "idle")
+        state?.error?.let { result.put("error", it) }
+        result.put("running", SeparationRuntime.isRunning(sessionId))
+        call.resolve(result)
+    }
+
+    /** Espera o evento final da sessão e responde à chamada `separate`. */
+    private suspend fun awaitSeparation(call: PluginCall, sessionId: String) {
+        try {
+            val event = SeparationBus.events.filterNotNull().first { event ->
+                event.sessionId == sessionId &&
+                    (event is SeparationEvent.Done || event is SeparationEvent.Error)
+            }
+            call.setKeepAlive(false)
+            when (event) {
+                is SeparationEvent.Done -> {
+                    val stems = JSObject()
+                    for ((name, path) in event.stems) stems.put(name, path)
+                    val result = JSObject()
+                    result.put("stems", stems)
+                    result.put("elapsedSec", event.elapsedSec)
+                    call.resolve(result)
+                }
+
+                is SeparationEvent.Error -> {
+                    if (event.message == SeparationService.CANCELLED_MESSAGE) {
+                        call.reject(event.message, "ERR_CANCELLED")
+                    } else {
+                        call.reject(event.message, "ERR_SEPARATION")
+                    }
+                }
+
+                else -> call.reject("Falha na separação", "ERR_SEPARATION")
+            }
+        } catch (error: Exception) {
+            call.setKeepAlive(false)
+            call.reject(error.message ?: "Falha na separação", "ERR_SEPARATION")
+        }
+    }
+
+    /**
+     * No Android 13+ pede `POST_NOTIFICATIONS` antes do primeiro início. A
+     * resposta não é aguardada: negar só esconde o progresso na gaveta, a
+     * separação continua.
+     */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        if (!notificationRequested.compareAndSet(false, true)) return
+        val host = activity ?: return
+        ActivityCompat.requestPermissions(
+            host,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            NOTIFICATION_REQUEST_CODE,
+        )
+    }
+
+    /** Id de sessão estrito: nada de `..` ou caminho saindo de `sessions/`. */
+    private fun validSessionId(value: String?): String? =
+        value?.takeIf { SESSION_ID.matches(it) }
+
     override fun handleOnDestroy() {
         cancelRequested.set(true)
         scope.cancel()
+    }
+
+    private companion object {
+        /** Id aceito no contrato do plugin (UUID entra com folga). */
+        val SESSION_ID = Regex("^[A-Za-z0-9-]{1,64}$")
+
+        /** Código do pedido de POST_NOTIFICATIONS. */
+        const val NOTIFICATION_REQUEST_CODE = 4_119
     }
 }

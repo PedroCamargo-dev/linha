@@ -3,6 +3,7 @@
 // Todos os caminhos são relativos a `filesDir` (Directory.Data), como o plugin espera.
 
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
+import { LinhaSeparator } from './native'
 import type { Stem } from './stems'
 
 /** Pasta raiz das sessões dentro de `filesDir`. */
@@ -178,6 +179,39 @@ export function reconcile(
     return { ...meta, status: 'done', error: undefined }
   }
   return meta
+}
+
+/**
+ * Lê o estado nativo da sessão (`native-state.json`, via plugin) para a
+ * reconciliação. Plugin indisponível ou erro de leitura viram `null`.
+ */
+async function readNativeState(id: string): Promise<NativeSessionState | null> {
+  try {
+    const state = await LinhaSeparator.sessionState({ sessionId: id })
+    return { state: state.state, error: state.error, running: state.running }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reconcilia a sessão com o que o nativo gravou e persiste o resultado.
+ *
+ * Usada ao listar/reabrir: uma sessão `separating` cujo processo morreu vira
+ * `error` ("Separação interrompida"); um `done` no disco vira `done`. Sessões
+ * em outros estados não são tocadas — nem reescritas.
+ */
+export async function reconcileSession(meta: SessionMeta): Promise<SessionMeta> {
+  if (meta.status !== 'separating') return meta
+
+  const next = reconcile(meta, await readNativeState(meta.id))
+  if (next === meta) return meta
+  try {
+    await writeSession(next)
+  } catch {
+    // O status em memória ainda vale para esta listagem.
+  }
+  return next
 }
 
 function isSessionMeta(value: unknown): value is SessionMeta {

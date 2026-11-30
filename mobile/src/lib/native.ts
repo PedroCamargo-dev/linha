@@ -43,6 +43,45 @@ export interface ImportedAudio {
   sampleRate: number
 }
 
+/** Etapas da separação, na ordem do pipeline nativo. */
+export type SeparationStage = 'decode' | 'model' | 'separate' | 'write'
+
+/** Evento `progress` emitido pelo serviço de separação. */
+export interface SeparationProgress {
+  /** Sessão que está separando (ignore eventos de outras). */
+  sessionId: string
+  stage: SeparationStage
+  /** Trecho atual, 1-based; 0 quando a etapa não tem trechos. */
+  chunk: number
+  /** Total de trechos da etapa (0 quando não se aplica). */
+  chunks: number
+  /** Tempo decorrido desde o início da separação, em segundos. */
+  elapsedSec: number
+}
+
+/** Resultado de `separate`; caminhos relativos a `filesDir`. */
+export interface SeparateResult {
+  /** Um caminho por stem, ex.: `sessions/<id>/stems/vocals.wav`. */
+  stems: Record<Stem, string>
+  elapsedSec: number
+}
+
+/** Estado nativo da sessão (`native-state.json`) + execução viva. */
+export interface SessionStateResult {
+  state: 'idle' | 'running' | 'done' | 'error'
+  error?: string
+  /** true quando esta sessão está separando neste processo. */
+  running: boolean
+}
+
+/** Opções de `separate`. */
+export interface SeparateOptions {
+  /** Id da sessão já importada; vira `sessions/<id>`. */
+  sessionId: string
+  /** Threads intra-op do ONNX (padrão nativo: 4). */
+  threads?: number
+}
+
 /** Contrato do plugin nativo LinhaSeparator. */
 export interface LinhaSeparatorPlugin {
   /** Lê o status do modelo em files/models no app. */
@@ -55,10 +94,21 @@ export interface LinhaSeparatorPlugin {
   cancelDownload(): Promise<void>
   /** Apaga o modelo final e qualquer `.part`. */
   deleteModel(): Promise<void>
+  /** Separa a sessão no serviço em primeiro plano; emite `progress`. */
+  separate(options: SeparateOptions): Promise<SeparateResult>
+  /** Pede o cancelamento da separação em curso. */
+  cancelSeparation(): Promise<void>
+  /** Estado nativo da sessão e se ela está separando agora. */
+  sessionState(options: { sessionId: string }): Promise<SessionStateResult>
   /** Assina o progresso do download. */
   addListener(
     event: 'downloadProgress',
     listener: (progress: DownloadProgress) => void,
+  ): Promise<PluginListenerHandle>
+  /** Assina o progresso da separação. */
+  addListener(
+    event: 'progress',
+    listener: (progress: SeparationProgress) => void,
   ): Promise<PluginListenerHandle>
 }
 
@@ -79,6 +129,26 @@ export function onDownloadProgress(
 ): () => void {
   let done = false
   const handle = LinhaSeparator.addListener('downloadProgress', listener)
+  return () => {
+    if (done) return
+    done = true
+    void handle
+      .then((registered) => registered.remove())
+      .catch(() => {
+        // sem listener para remover
+      })
+  }
+}
+
+/**
+ * Assina `progress` e devolve um cancelamento síncrono e idempotente,
+ * adequado ao `return` de um `useEffect`.
+ */
+export function onProgress(
+  listener: (progress: SeparationProgress) => void,
+): () => void {
+  let done = false
+  const handle = LinhaSeparator.addListener('progress', listener)
   return () => {
     if (done) return
     done = true
