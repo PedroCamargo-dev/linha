@@ -382,12 +382,20 @@ export default function SeparationScreen({
           await failFromNative(native.error)
           return
         }
-        // `idle` ou `running` sem processo vivo: pode começar do zero.
-        await start()
       } catch {
-        // Sem plugin (navegador): tenta separar para expor o erro real.
-        await start()
+        // Sem plugin (navegador): decide pelo estado persistido abaixo.
       }
+      if (!aliveRef.current) return
+
+      // Um erro persistido (ex.: "Separação interrompida") só reinicia no toque
+      // em `Tentar de novo`; entrar pela Home deve mostrar a razão e as ações.
+      if (session.status === 'error') {
+        setMessage(session.error || 'A separação falhou.')
+        setPhaseSafe('error')
+        return
+      }
+      // `idle`/`imported`/`running` sem processo vivo: pode começar do zero.
+      await start()
     })()
 
     return () => {
