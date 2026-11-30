@@ -19,6 +19,8 @@ import java.security.MessageDigest
  * - retomada: se `<target>.part` já tem N bytes, pede `Range: bytes=N-` e envia
  *   `Accept-Encoding: identity` (sem compressão, para o `Content-Length` valer);
  * - resposta 206 retoma; resposta 200 com `.part` existente trunca e recomeça do zero;
+ * - resposta 416 com `.part` existente (arquivo já completo): valida o SHA-256 do `.part`,
+ *   renomeia e retorna; se divergir, apaga o `.part` e lança;
  * - redirects 301/302/303/307/308 seguidos manualmente até [MAX_REDIRECTS] saltos, reaplicando
  *   `Range` + `Accept-Encoding` a cada salto; corpo de redirect nunca é gravado;
  * - `total` = bytes já presentes + `Content-Length` (206) ou `Content-Length` (200); `-1` se
@@ -41,6 +43,7 @@ object ModelDownloader {
     private const val READ_TIMEOUT_MS = 60_000
     private const val PROGRESS_INTERVAL_MS = 100L
     private const val PROGRESS_INTERVAL_BYTES = 256L * 1024
+    private const val HTTP_RANGE_NOT_SATISFIABLE = 416
 
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
@@ -63,6 +66,23 @@ object ModelDownloader {
         try {
             val connection = openFollowingRedirects(url, existing)
             val status = connection.responseCode
+
+            // `.part` já completo: o servidor recusa o Range; valida e finaliza sem baixar nada.
+            if (status == HTTP_RANGE_NOT_SATISFIABLE && existing > 0) {
+                connection.disconnect()
+                out.close()
+                val actualSha = sha256Of(partFile)
+                if (actualSha.equals(expectedSha256.trim(), ignoreCase = true)) {
+                    onProgress(existing, existing)
+                    atomicRename(partFile, target)
+                    return target
+                }
+                partFile.delete()
+                throw IOException(
+                    "HTTP 416 e SHA-256 divergente: esperado ${expectedSha256.trim()}, obtido $actualSha",
+                )
+            }
+
             if (status != HttpURLConnection.HTTP_OK && status != HttpURLConnection.HTTP_PARTIAL) {
                 connection.disconnect()
                 throw IOException("HTTP $status em $url")
@@ -190,6 +210,12 @@ object ModelDownloader {
                 if (n > 0) digest.update(buffer, 0, n)
             }
         }
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        feedDigest(file, digest)
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun atomicRename(from: File, to: File) {

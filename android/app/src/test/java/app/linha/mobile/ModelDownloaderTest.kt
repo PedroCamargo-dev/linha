@@ -82,7 +82,16 @@ private class ModelServer(
         rangeRequests += range
         val start = if (honorRange) parseRangeStart(range) else null
 
-        if (start != null && start in 1 until payload.size) {
+        if (honorRange && start != null && start >= payload.size) {
+            writeHead(
+                out,
+                416,
+                mapOf(
+                    "Content-Length" to "0",
+                    "Content-Range" to "bytes */${payload.size}",
+                ),
+            )
+        } else if (start != null && start in 1 until payload.size) {
             val remaining = payload.size - start
             writeHead(
                 out,
@@ -111,7 +120,12 @@ private class ModelServer(
     }
 
     private fun writeHead(out: BufferedOutputStream, status: Int, headers: Map<String, String>) {
-        val builder = StringBuilder("HTTP/1.1 $status ${if (status == 206) "Partial Content" else "OK"}\r\n")
+        val reason = when (status) {
+            206 -> "Partial Content"
+            416 -> "Requested Range Not Satisfiable"
+            else -> "OK"
+        }
+        val builder = StringBuilder("HTTP/1.1 $status $reason\r\n")
         for ((name, value) in headers) builder.append("$name: $value\r\n")
         builder.append("Connection: close\r\n\r\n")
         out.write(builder.toString().toByteArray(Charsets.ISO_8859_1))
@@ -285,6 +299,54 @@ class ModelDownloaderTest {
             assertEquals(payload.size.toLong(), file.length())
             assertEquals("total não pode somar o .part truncado", payload.size.toLong(), progress.last().second)
             assertFalse(part().exists())
+        }
+    }
+
+    @Test
+    fun `a complete part is renamed when the server answers 416`() {
+        ensureModelsDir()
+        part().writeBytes(payload)
+
+        ModelServer(payload, honorRange = true).use { server ->
+            val progress = mutableListOf<Pair<Long, Long>>()
+
+            val file = ModelDownloader.download(
+                server.url,
+                target(),
+                payloadSha,
+                { received, total -> progress += received to total },
+                { false },
+            )
+
+            assertEquals("bytes=${payload.size}-", server.rangeRequests.last())
+            assertFalse("o .part completo deve virar o arquivo final", part().exists())
+            assertArrayEquals(payload, file.readBytes())
+            assertEquals(payload.size.toLong(), file.length())
+            assertEquals(payload.size.toLong(), progress.last().first)
+            assertEquals(payload.size.toLong(), progress.last().second)
+        }
+    }
+
+    @Test
+    fun `a corrupt complete part is deleted when the server answers 416`() {
+        ensureModelsDir()
+        val corrupt = payload.copyOf().also { it[0] = (it[0].toInt() xor 0xFF).toByte() }
+        part().writeBytes(corrupt)
+
+        ModelServer(payload, honorRange = true).use { server ->
+            val thrown = assertThrows(IOException::class.java) {
+                ModelDownloader.download(
+                    server.url,
+                    target(),
+                    payloadSha,
+                    { _, _ -> },
+                    { false },
+                )
+            }
+
+            assertTrue(thrown.message!!, thrown.message!!.contains("416"))
+            assertFalse("o .part corrompido deve ser apagado", part().exists())
+            assertFalse(target().exists())
         }
     }
 }
