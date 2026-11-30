@@ -3,45 +3,30 @@
 // Model já usa a tela real; Diagnostics/About são placeholders mínimos (Task 15 substitui).
 // Separation é um placeholder com o botão Separar até a Task 12 (tela real).
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import ScreenHeader from './components/ScreenHeader'
-import type { SessionRowProps } from './components/SessionRow'
 import HomeScreen, { MODEL_STATUS_NOT_DOWNLOADED } from './screens/HomeScreen'
 import ModelScreen from './screens/ModelScreen'
 import { LinhaSeparator, formatModelStatus, onProgress } from './lib/native'
 import type { SeparationProgress, SeparationStage } from './lib/native'
 import {
+  deleteSession,
   listSessions,
+  openSession,
   reconcileSession,
   sessionPath,
+  storageBytes,
   writeSession,
   type SessionMeta,
 } from './lib/sessions'
 import { STEM_LABEL, STEM_UI_ORDER, type Stem } from './lib/stems'
 
-export type Screen = 'home' | 'model' | 'diagnostics' | 'about' | 'separation'
+export type Screen = 'home' | 'model' | 'diagnostics' | 'about' | 'separation' | 'mixer'
 
-const SCREEN_TITLE: Record<Exclude<Screen, 'home' | 'separation'>, string> = {
+const SCREEN_TITLE: Record<Exclude<Screen, 'home' | 'separation' | 'mixer'>, string> = {
   model: 'Modelo',
   diagnostics: 'Diagnóstico',
   about: 'Sobre',
-}
-
-/** Rótulo curto do status da sessão na lista da Home. */
-const SESSION_STATUS_LABEL: Record<SessionMeta['status'], string> = {
-  imported: 'Importada',
-  separating: 'Separando',
-  done: 'Pronta',
-  error: 'Erro',
-}
-
-function toSessionRow(meta: SessionMeta): SessionRowProps {
-  return {
-    name: meta.name,
-    durationSec: meta.durationSec,
-    createdAt: meta.createdAt,
-    status: SESSION_STATUS_LABEL[meta.status],
-  }
 }
 
 /** Rótulo de cada etapa da separação na UI. */
@@ -189,41 +174,114 @@ function SeparationPlaceholder({
   )
 }
 
+/**
+ * Placeholder da tela de Mixer até a Task 13.
+ *
+ * A Task 11 só garante a navegação: uma sessão `done` abre aqui com nome e id.
+ * O player de seis stems e o transporte chegam na Task 13.
+ */
+function MixerPlaceholder({
+  session,
+  onBack,
+}: {
+  session: SessionMeta | null
+  onBack: () => void
+}) {
+  return (
+    <main className="mobile-board placeholder-screen mixer-screen">
+      <ScreenHeader title="Mixer" onBack={onBack} />
+      <section className="home-body" aria-label="Mixer">
+        {session ? (
+          <>
+            <p className="separation-name">{session.name}</p>
+            <p className="separation-id mono">{session.id}</p>
+            <p className="placeholder-note">Player de stems em construção.</p>
+          </>
+        ) : (
+          <p className="placeholder-note">Abra uma sessão pronta para mixar.</p>
+        )}
+      </section>
+    </main>
+  )
+}
+
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
   // Status real do modelo (plugin LinhaSeparator); padrão quando indisponível.
   const [modelStatus, setModelStatus] = useState<string>(MODEL_STATUS_NOT_DOWNLOADED)
-  const [sessions, setSessions] = useState<SessionRowProps[]>([])
-  // Sessão recém-importada, mostrada pelo placeholder da Separação (Task 12).
+  const [modelReady, setModelReady] = useState(false)
+  const [sessions, setSessions] = useState<SessionMeta[]>([])
+  const [sessionsLoading, setSessionsLoading] = useState(true)
+  const [storageTotal, setStorageTotal] = useState<number | null>(null)
+  // Sessão aberta (Separação ou Mixer); trocada pelas Tasks 12/13.
   const [activeSession, setActiveSession] = useState<SessionMeta | null>(null)
+  // Descarta respostas de refresh antigas quando a Home é recarregada rápido.
+  const refreshSeq = useRef(0)
 
   const refreshModelStatus = useCallback(() => {
     LinhaSeparator.modelStatus()
-      .then((info) => setModelStatus(formatModelStatus(info)))
+      .then((info) => {
+        setModelStatus(formatModelStatus(info))
+        setModelReady(info.present)
+      })
       .catch(() => {
         // sem plugin/navegador: mantém o padrão "Modelo ainda não baixado"
       })
   }, [])
 
-  const refreshSessions = useCallback(() => {
-    listSessions()
-      .then((list) => Promise.all(list.map((meta) => reconcileSession(meta))))
-      .then((list) => setSessions(list.map(toSessionRow)))
-      .catch(() => setSessions([]))
+  const refreshSessions = useCallback(async () => {
+    const seq = ++refreshSeq.current
+    setSessionsLoading(true)
+    try {
+      const list = await listSessions()
+      const reconciled = await Promise.all(list.map((meta) => reconcileSession(meta)))
+      const sizes = await Promise.all(reconciled.map((meta) => storageBytes(meta)))
+      if (seq !== refreshSeq.current) return
+      setSessions(reconciled)
+      setStorageTotal(sizes.reduce((sum, size) => sum + size, 0))
+    } catch {
+      if (seq !== refreshSeq.current) return
+      setSessions([])
+      setStorageTotal(0)
+    } finally {
+      if (seq === refreshSeq.current) setSessionsLoading(false)
+    }
   }, [])
+
+  /** Abre pelo id para reconciliar/persistir antes de escolher a tela. */
+  async function openSessionRow(session: SessionMeta) {
+    const fresh = await openSession(session.id)
+    if (!fresh) {
+      await refreshSessions()
+      return
+    }
+    setActiveSession(fresh)
+    setScreen(fresh.status === 'done' ? 'mixer' : 'separation')
+  }
+
+  /** Apaga a sessão; a Home só fecha a confirmação se isto resolver. */
+  async function removeSession(session: SessionMeta) {
+    await deleteSession(session.id)
+    if (activeSession?.id === session.id) setActiveSession(null)
+    await refreshSessions()
+  }
 
   useEffect(() => {
     refreshModelStatus()
   }, [refreshModelStatus])
 
   useEffect(() => {
-    if (screen === 'home') refreshSessions()
+    if (screen === 'home') void refreshSessions()
   }, [screen, refreshSessions])
 
   if (screen === 'separation') {
     return (
       <SeparationPlaceholder session={activeSession} onBack={() => setScreen('home')} />
     )
+  }
+
+  if (screen === 'mixer') {
+    return <MixerPlaceholder session={activeSession} onBack={() => setScreen('home')} />
   }
 
   if (screen === 'model') {
@@ -244,11 +302,18 @@ export default function App() {
           setActiveSession(session)
           setScreen('separation')
         }}
+        onOpenSession={(session) => {
+          void openSessionRow(session)
+        }}
+        onDeleteSession={removeSession}
         onOpenModel={() => setScreen('model')}
         onOpenDiagnostics={() => setScreen('diagnostics')}
         onOpenAbout={() => setScreen('about')}
         sessions={sessions}
+        loading={sessionsLoading}
+        storageTotal={storageTotal}
         modelStatus={modelStatus}
+        modelReady={modelReady}
       />
     )
   }

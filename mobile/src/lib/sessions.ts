@@ -4,7 +4,7 @@
 
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { LinhaSeparator } from './native'
-import type { Stem } from './stems'
+import { STEM_UI_ORDER, type Stem } from './stems'
 
 /** Pasta raiz das sessões dentro de `filesDir`. */
 export const SESSIONS_DIR = 'sessions'
@@ -62,6 +62,29 @@ export function sortSessions(sessions: SessionMeta[]): SessionMeta[] {
   return [...sessions].sort((a, b) => b.createdAt - a.createdAt)
 }
 
+/**
+ * Completa os caminhos canônicos de uma sessão `done`.
+ *
+ * O nativo sempre grava em `sessions/<id>/stems/<stem>.wav` e
+ * `sessions/<id>/peaks.json`. Se a WebView morreu antes de persistir esses
+ * campos no `session.json`, a sessão ainda precisa abrir no Mixer.
+ */
+function withCanonicalPaths(meta: SessionMeta): SessionMeta {
+  if (meta.status !== 'done') return meta
+
+  let changed = meta.stems === undefined || meta.peaks === undefined
+  const stems = { ...(meta.stems ?? {}) } as Record<Stem, string>
+  for (const stem of STEM_UI_ORDER) {
+    if (!stems[stem]) {
+      stems[stem] = sessionPath(meta.id, `stems/${stem}.wav`)
+      changed = true
+    }
+  }
+  const peaks = meta.peaks ?? sessionPath(meta.id, 'peaks.json')
+
+  return changed ? { ...meta, stems, peaks } : meta
+}
+
 /** Grava `sessions/<id>/session.json`; cria as pastas que faltarem. */
 export async function writeSession(meta: SessionMeta): Promise<void> {
   await Filesystem.writeFile({
@@ -85,7 +108,7 @@ export async function readSession(id: string): Promise<SessionMeta | null> {
 
     const parsed: unknown = JSON.parse(data)
     if (!isSessionMeta(parsed) || parsed.id !== id) return null
-    return parsed
+    return withCanonicalPaths(parsed)
   } catch {
     return null
   }
@@ -138,9 +161,10 @@ export async function deleteSession(id: string): Promise<void> {
  * Arquivo ausente conta zero (sessão parcial ou em erro).
  */
 export async function storageBytes(session: SessionMeta): Promise<number> {
-  const paths = [session.source]
-  if (session.stems) paths.push(...Object.values(session.stems))
-  if (session.peaks) paths.push(session.peaks)
+  const full = withCanonicalPaths(session)
+  const paths = [full.source]
+  if (full.stems) paths.push(...Object.values(full.stems))
+  if (full.peaks) paths.push(full.peaks)
 
   let total = 0
   for (const path of paths) {
@@ -165,7 +189,15 @@ export function reconcile(
 ): SessionMeta {
   if (meta.status !== 'separating') return meta
 
-  if (nativeState === null || (nativeState.state === 'running' && nativeState.running === false)) {
+  if (nativeState === null) {
+    return { ...meta, status: 'error', error: 'Separação interrompida' }
+  }
+  // `idle` é o que o plugin devolve quando `native-state.json` sumiu; junto de
+  // `running: false` (ou `running` com a run morta) significa processo perdido.
+  if (
+    nativeState.running === false &&
+    (nativeState.state === 'idle' || nativeState.state === 'running')
+  ) {
     return { ...meta, status: 'error', error: 'Separação interrompida' }
   }
   if (nativeState.state === 'error') {
@@ -176,7 +208,7 @@ export function reconcile(
     }
   }
   if (nativeState.state === 'done') {
-    return { ...meta, status: 'done', error: undefined }
+    return withCanonicalPaths({ ...meta, status: 'done', error: undefined })
   }
   return meta
 }
@@ -212,6 +244,17 @@ export async function reconcileSession(meta: SessionMeta): Promise<SessionMeta> 
     // O status em memória ainda vale para esta listagem.
   }
   return next
+}
+
+/**
+ * Abre uma sessão pelo id: lê o `session.json`, reconcilia um `separating`
+ * com o estado nativo e devolve os caminhos canônicos de uma `done`.
+ * `null` quando a sessão não existe (ou foi apagada).
+ */
+export async function openSession(id: string): Promise<SessionMeta | null> {
+  const meta = await readSession(id)
+  if (!meta) return null
+  return reconcileSession(meta)
 }
 
 function isSessionMeta(value: unknown): value is SessionMeta {

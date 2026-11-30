@@ -42,6 +42,7 @@ import {
   createSession,
   deleteSession,
   listSessions,
+  openSession,
   readSession,
   reconcile,
   sessionPath,
@@ -215,6 +216,12 @@ describe('reconcile', () => {
     expect(result.status).toBe('error')
   })
 
+  it('treats idle with no running job as interrupted', () => {
+    const result = reconcile(meta({ status: 'separating' }), { state: 'idle', running: false })
+    expect(result.status).toBe('error')
+    expect(result.error).toBe('Separação interrompida')
+  })
+
   it('keeps a session that is really running as separating', () => {
     const separating = meta({ status: 'separating' })
     expect(reconcile(separating, { state: 'running', running: true })).toBe(separating)
@@ -224,6 +231,15 @@ describe('reconcile', () => {
     const result = reconcile(meta({ status: 'separating' }), { state: 'done', running: false })
     expect(result.status).toBe('done')
     expect(result.error).toBeUndefined()
+    expect(result.stems).toEqual({
+      vocals: 'sessions/a/stems/vocals.wav',
+      drums: 'sessions/a/stems/drums.wav',
+      bass: 'sessions/a/stems/bass.wav',
+      other: 'sessions/a/stems/other.wav',
+      piano: 'sessions/a/stems/piano.wav',
+      guitar: 'sessions/a/stems/guitar.wav',
+    })
+    expect(result.peaks).toBe('sessions/a/peaks.json')
   })
 
   it('does not touch sessions that are not separating', () => {
@@ -233,7 +249,7 @@ describe('reconcile', () => {
 })
 
 describe('storageBytes', () => {
-  it('sums source + stems + peaks', async () => {
+  it('sums source + six stems + peaks', async () => {
     const session = meta({
       id: 's',
       source: 'sessions/s/source.mp3',
@@ -250,14 +266,81 @@ describe('storageBytes', () => {
     store.sizes.set('sessions/s/source.mp3', 1_000)
     store.sizes.set('sessions/s/stems/vocals.wav', 2_000)
     store.sizes.set('sessions/s/stems/drums.wav', 3_000)
+    store.sizes.set('sessions/s/stems/bass.wav', 4_000)
+    store.sizes.set('sessions/s/stems/other.wav', 5_000)
+    store.sizes.set('sessions/s/stems/piano.wav', 6_000)
+    store.sizes.set('sessions/s/stems/guitar.wav', 7_000)
     store.sizes.set('sessions/s/peaks.json', 40)
 
-    expect(await storageBytes(session)).toBe(6_040)
+    expect(await storageBytes(session)).toBe(28_040)
   })
 
   it('counts a missing file as zero', async () => {
     const session = meta({ id: 's' })
     expect(await storageBytes(session)).toBe(0)
+  })
+
+  it('counts canonical stems for a done session without explicit paths', async () => {
+    store.sizes.set('sessions/d/source.mp3', 100)
+    store.sizes.set('sessions/d/stems/vocals.wav', 10)
+    store.sizes.set('sessions/d/stems/piano.wav', 5)
+    store.sizes.set('sessions/d/peaks.json', 2)
+
+    const session = meta({ id: 'd', status: 'done', source: 'sessions/d/source.mp3' })
+
+    expect(await storageBytes(session)).toBe(117)
+  })
+})
+
+describe('done sessions without stems/peaks', () => {
+  it('derives the canonical paths when reading session.json', async () => {
+    store.files.set(
+      'sessions/x/session.json',
+      JSON.stringify(meta({ id: 'x', status: 'done', createdAt: 5 })),
+    )
+
+    const opened = await readSession('x')
+
+    expect(opened?.stems).toEqual({
+      vocals: 'sessions/x/stems/vocals.wav',
+      drums: 'sessions/x/stems/drums.wav',
+      bass: 'sessions/x/stems/bass.wav',
+      other: 'sessions/x/stems/other.wav',
+      piano: 'sessions/x/stems/piano.wav',
+      guitar: 'sessions/x/stems/guitar.wav',
+    })
+    expect(opened?.peaks).toBe('sessions/x/peaks.json')
+  })
+
+  it('lists a done session with the canonical paths too', async () => {
+    store.dirs.set('sessions', ['x'])
+    store.files.set(
+      'sessions/x/session.json',
+      JSON.stringify(meta({ id: 'x', status: 'done', createdAt: 5 })),
+    )
+
+    const list = await listSessions()
+
+    expect(list).toHaveLength(1)
+    expect(list[0].peaks).toBe('sessions/x/peaks.json')
+    expect(list[0].stems?.piano).toBe('sessions/x/stems/piano.wav')
+  })
+
+  it('openSession returns a done session ready to open', async () => {
+    store.files.set(
+      'sessions/x/session.json',
+      JSON.stringify(meta({ id: 'x', status: 'done', createdAt: 5 })),
+    )
+
+    const opened = await openSession('x')
+
+    expect(opened?.status).toBe('done')
+    expect(opened?.stems?.guitar).toBe('sessions/x/stems/guitar.wav')
+    expect(opened?.peaks).toBe('sessions/x/peaks.json')
+  })
+
+  it('openSession returns null for an unknown session', async () => {
+    expect(await openSession('nope')).toBeNull()
   })
 })
 
