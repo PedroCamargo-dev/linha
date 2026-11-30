@@ -19,6 +19,15 @@ export function requiredBytes(durationSec: number, hasModel: boolean): number {
   return (durationSec / 60) * WORK_BYTES_PER_MIN + BASE_BYTES + (hasModel ? 0 : MODEL_BYTES)
 }
 
+/**
+ * Quanto falta de espaço livre para importar/separar, em bytes.
+ * `0` quando o espaço já cobre [requiredBytes]. Pura.
+ */
+export function spaceShortfall(durationSec: number, freeBytes: number, hasModel: boolean): number {
+  const required = requiredBytes(durationSec, hasModel)
+  return Number.isFinite(freeBytes) ? Math.max(0, required - freeBytes) : required
+}
+
 export interface CanImportResult {
   ok: boolean
   reason?: 'duration' | 'space'

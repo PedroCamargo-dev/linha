@@ -42,6 +42,7 @@ export default function TimelineLane({
       }`}
       data-stem={stem}
       style={{ '--k': STEM_COLOR[stem] } as CSSProperties}
+      role="group"
       aria-label={`Canal ${label}`}
     >
       <div className="timeline-patch">

@@ -12,8 +12,10 @@ import { useEffect, useRef, useState } from 'react'
 import ProgressBar from '../components/ProgressBar'
 import ScreenHeader from '../components/ScreenHeader'
 import { classifyDevice, deviceGb } from '../lib/device'
+import { spaceShortfall } from '../lib/limits'
 import {
   LinhaSeparator,
+  isModelMissing,
   isSeparationCancelled,
   onProgress,
   separationErrorText,
@@ -38,12 +40,14 @@ export interface SeparationScreenProps {
   onDone: (session: SessionMeta) => void
   /** Sessão apagada nesta tela; a Home recarrega ao voltar. */
   onDeleted: () => void
+  /** Abre a tela do modelo quando a separação pede o download. */
+  onOpenModel: () => void
 }
 
 type Phase = 'checking' | 'running' | 'error' | 'cancelled'
 
-/** Portão de memória antes de iniciar o serviço. */
-type Gate = 'idle' | 'warn' | 'blocked' | 'declined'
+/** Portão de memória/disco antes de iniciar o serviço. */
+type Gate = 'idle' | 'warn' | 'blocked' | 'declined' | 'space' | 'model'
 
 /** Intervalo de reconciliação com o serviço nativo. */
 const POLL_MS = 1000
@@ -67,10 +71,12 @@ export default function SeparationScreen({
   onBack,
   onDone,
   onDeleted,
+  onOpenModel,
 }: SeparationScreenProps) {
   const [phase, setPhase] = useState<Phase>('checking')
   const [gate, setGate] = useState<Gate>('idle')
   const [deviceGbValue, setDeviceGbValue] = useState(0)
+  const [spaceMissingMb, setSpaceMissingMb] = useState(0)
   const [progress, setProgress] = useState<SeparationProgress | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
@@ -278,6 +284,22 @@ export default function SeparationScreen({
     } catch (err) {
       if (isSeparationCancelled(err)) {
         await handleCancelled()
+      } else if (isModelMissing(err)) {
+        // Modelo ausente não é falha permanente da sessão: volta a `imported`
+        // e oferece o download em vez de gravar `error` no `session.json`.
+        await persist({
+          status: 'imported',
+          error: undefined,
+          elapsedSec: undefined,
+          stems: undefined,
+          peaks: undefined,
+        })
+        if (!aliveRef.current) return
+        setCancelling(false)
+        setProgress(null)
+        setMessage('O modelo ainda não foi baixado.')
+        setGate('model')
+        setPhaseSafe('checking')
       } else {
         await failFromNative(separationErrorText(err))
       }
@@ -334,25 +356,44 @@ export default function SeparationScreen({
     }
   }
 
-  /** Lê a RAM do aparelho; sem plugin (navegador) conta como liberado. */
+  /** Lê a RAM e o espaço livre; sem plugin (navegador) conta como liberado. */
   async function readDeviceGate() {
     try {
       const info = await LinhaSeparator.deviceInfo()
-      return { cls: classifyDevice(info.totalRamBytes), gb: deviceGb(info.totalRamBytes) }
+      return {
+        cls: classifyDevice(info.totalRamBytes),
+        gb: deviceGb(info.totalRamBytes),
+        freeBytes: info.freeBytes ?? 0,
+      }
     } catch {
-      return { cls: 'ok' as const, gb: 0 }
+      return { cls: 'ok' as const, gb: 0, freeBytes: 0 }
     }
   }
 
   /**
-   * Portão antes de iniciar: `blocked` mostra o bloqueio sem chamar o serviço;
-   * `warn` pede confirmação; `ok` inicia como antes.
+   * Portão antes de iniciar: espaço em disco e memória. `space` mostra o que
+   * falta sem chamar o serviço; `blocked` bloqueia pela RAM; `warn` pede
+   * confirmação; `ok` inicia como antes.
    */
   async function startWithGate() {
     if (!metaRef.current || !aliveRef.current) return
-    const { cls, gb } = await readDeviceGate()
+    const { cls, gb, freeBytes } = await readDeviceGate()
     if (!aliveRef.current || phaseRef.current === 'running') return
     setDeviceGbValue(gb)
+
+    // Espaço livre antes de separar (o modelo já está no aparelho). `0`
+    // significa "desconhecido" (sem plugin), então não bloqueia.
+    const durationSec = metaRef.current?.durationSec ?? 0
+    if (freeBytes > 0) {
+      const missing = spaceShortfall(durationSec, freeBytes, true)
+      if (missing > 0) {
+        setSpaceMissingMb(Math.ceil(missing / 1_000_000))
+        setGate('space')
+        setPhaseSafe('checking')
+        return
+      }
+    }
+
     if (cls === 'blocked') {
       setGate('blocked')
       setPhaseSafe('checking')
@@ -529,6 +570,39 @@ export default function SeparationScreen({
               <p className="model-message" role="status">
                 Verificando a separação…
               </p>
+            ) : null}
+
+            {gate === 'space' ? (
+              <div className="separation-policy" role="alert">
+                <p className="separation-policy-title">Espaço insuficiente</p>
+                <p className="home-message">
+                  Espaço insuficiente: faltam {spaceMissingMb} MB livres para separar esta
+                  música.
+                </p>
+                <div className="separation-actions">
+                  <button type="button" className="btn" onClick={onBack}>
+                    Voltar
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={retry}>
+                    Tentar de novo
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {gate === 'model' ? (
+              <div className="separation-policy" role="alert">
+                <p className="separation-policy-title">Modelo necessário</p>
+                <p className="home-message">{message ?? 'O modelo ainda não foi baixado.'}</p>
+                <div className="separation-actions">
+                  <button type="button" className="btn" onClick={onBack}>
+                    Voltar
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={onOpenModel}>
+                    Baixar modelo
+                  </button>
+                </div>
+              </div>
             ) : null}
 
             {gate === 'warn' ? (

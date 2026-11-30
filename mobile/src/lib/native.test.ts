@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatModelStatus,
+  isModelMissing,
   isSeparationCancelled,
   separationErrorText,
 } from './native'
@@ -42,5 +43,17 @@ describe('isSeparationCancelled', () => {
   it('does not treat other failures as cancellation', () => {
     expect(isSeparationCancelled(new Error('Memória insuficiente'))).toBe(false)
     expect(isSeparationCancelled({ code: 'ERR_MODEL' })).toBe(false)
+  })
+})
+
+describe('isModelMissing', () => {
+  it('recognizes the native ERR_MODEL code', () => {
+    expect(isModelMissing({ code: 'ERR_MODEL' })).toBe(true)
+  })
+
+  it('does not treat other failures as a missing model', () => {
+    expect(isModelMissing({ code: 'ERR_SEPARATION' })).toBe(false)
+    expect(isModelMissing(new Error('Modelo pronto'))).toBe(false)
+    expect(isModelMissing(undefined)).toBe(false)
   })
 })

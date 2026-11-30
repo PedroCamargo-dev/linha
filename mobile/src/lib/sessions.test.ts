@@ -290,6 +290,16 @@ describe('storageBytes', () => {
 
     expect(await storageBytes(session)).toBe(117)
   })
+
+  it('counts the rendered mix.wav when it exists', async () => {
+    store.sizes.set('sessions/m/source.mp3', 100)
+    store.sizes.set('sessions/m/peaks.json', 2)
+    store.sizes.set('sessions/m/mix.wav', 300)
+
+    const session = meta({ id: 'm', status: 'done', source: 'sessions/m/source.mp3' })
+
+    expect(await storageBytes(session)).toBe(402)
+  })
 })
 
 describe('done sessions without stems/peaks', () => {
@@ -354,5 +364,11 @@ describe('deleteSession', () => {
         options: { path: 'sessions/abc', directory: 'DATA', recursive: true },
       },
     ])
+  })
+
+  it('rejects an empty id before touching the sessions root', async () => {
+    await expect(deleteSession('')).rejects.toThrow('Id de sessão inválido')
+    await expect(deleteSession('   ')).rejects.toThrow('Id de sessão inválido')
+    expect(store.calls).toEqual([])
   })
 })

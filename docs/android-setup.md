@@ -47,6 +47,17 @@ npm run android:debug   # dist-mobile + cap sync + ./gradlew assembleDebug
 npm run android:test    # ./gradlew testDebugUnitTest
 ```
 
+Para os testes **instrumentados**, use o alvo escopado no app:
+
+```bash
+cd android && ./gradlew :app:connectedDebugAndroidTest
+```
+
+O comando sem escopo (`./gradlew connectedDebugAndroidTest`) também tenta o
+módulo `:capacitor-cordova-android-plugins` e para em um `kotlin-stdlib`
+duplicado que já existe nesse módulo gerado; o teste do app em si passa com o
+alvo `:app:`.
+
 ## Emulador
 
 ```bash

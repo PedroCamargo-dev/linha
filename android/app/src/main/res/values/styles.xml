@@ -17,6 +17,10 @@
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <!-- Verde do quadro nas duas camadas: janela (pré-12) e splash do
+             sistema (12+). Nada de flash branco antes da WebView. -->
+        <item name="windowSplashScreenBackground">#1b241e</item>
+        <item name="android:windowBackground">@drawable/splash</item>
         <item name="android:background">@drawable/splash</item>
     </style>
 </resources>

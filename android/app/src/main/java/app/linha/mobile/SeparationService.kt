@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.util.concurrent.CancellationException
@@ -47,6 +48,10 @@ class SeparationService : Service() {
 
     @Volatile
     private var job: Job? = null
+
+    /** Wakelock parcial que mantém a CPU acordada durante o ONNX. */
+    @Volatile
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private val appFilesDir: File
         get() = applicationContext.filesDir
@@ -114,6 +119,10 @@ class SeparationService : Service() {
     /** Pipeline em si: grava estado, roda o motor e publica o desfecho. */
     private fun runSeparation(sessionId: String, dir: File, modelFile: File, threads: Int) {
         val started = System.nanoTime()
+        // A tela pode apagar durante a separação; sem o lock o CPU suspende e o
+        // ONNX congela até o usuário acordar o aparelho. O `startForeground` já
+        // rodou em `onStartCommand` antes de chegar aqui.
+        acquireWakeLock()
         try {
             writeState(dir, "running")
             updateNotification("Preparando…", null, true)
@@ -154,6 +163,36 @@ class SeparationService : Service() {
             SeparationBus.publish(SeparationEvent.Error(sessionId, message))
         } finally {
             cancelRequested.set(false)
+            releaseWakeLock()
+        }
+    }
+
+    /**
+     * Segura um `PARTIAL_WAKE_LOCK` com timeout (30 min) enquanto o motor roda.
+     * Sem permissão ou cota, a separação segue normalmente — o lock é só uma
+     * proteção extra para a tela apagada.
+     */
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        val power = getSystemService(PowerManager::class.java) ?: return
+        val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+        lock.setReferenceCounted(false)
+        try {
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+            wakeLock = lock
+        } catch (_: Exception) {
+            // Sem permissão/cota: não há lock, mas o serviço continua.
+        }
+    }
+
+    /** Solta o wakelock; seguro mesmo se já foi solto ou nunca adquirido. */
+    private fun releaseWakeLock() {
+        val lock = wakeLock ?: return
+        wakeLock = null
+        try {
+            if (lock.isHeld) lock.release()
+        } catch (_: Exception) {
+            // Lock já liberado pelo timeout ou pelo sistema.
         }
     }
 
@@ -270,6 +309,7 @@ class SeparationService : Service() {
 
     override fun onDestroy() {
         cancelRequested.set(true)
+        releaseWakeLock()
         job?.cancel()
         scope.cancel()
         super.onDestroy()
@@ -290,6 +330,12 @@ class SeparationService : Service() {
 
         /** Mensagem publicada/gravada quando o usuário cancela. */
         const val CANCELLED_MESSAGE = "Separação cancelada"
+
+        /** Tag do wakelock mostrada em `dumpsys power`. */
+        private const val WAKE_LOCK_TAG = "Linha:separation"
+
+        /** Timeout defensivo do wakelock (30 min), nunca indefinido. */
+        private const val WAKE_LOCK_TIMEOUT_MS = 30 * 60 * 1000L
 
         private const val CHANNEL_ID = "separacao"
         private const val NOTIFICATION_ID = 41

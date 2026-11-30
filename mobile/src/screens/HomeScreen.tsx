@@ -241,16 +241,28 @@ export default function HomeScreen({
           ) : null}
         </div>
 
-        <button
-          ref={importRef}
-          type="button"
-          className="btn btn-primary"
-          onClick={() => void chooseMusic()}
-          disabled={importing}
-          aria-busy={importing}
-        >
-          {importing ? 'Importando…' : 'Escolher música'}
-        </button>
+        <div className="home-actions">
+          {!modelReady ? (
+            <button type="button" className="btn btn-primary" onClick={onOpenModel}>
+              Baixar modelo (136 MB)
+            </button>
+          ) : null}
+          <button
+            ref={importRef}
+            type="button"
+            className={`btn ${modelReady ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => void chooseMusic()}
+            disabled={importing}
+            aria-busy={importing}
+          >
+            {importing ? 'Importando…' : 'Escolher música'}
+          </button>
+          {!modelReady ? (
+            <p className="model-note">
+              O modelo é necessário para separar; importar e ouvir funcionam sem ele.
+            </p>
+          ) : null}
+        </div>
 
         {message ? (
           <p className="home-message" role="status">

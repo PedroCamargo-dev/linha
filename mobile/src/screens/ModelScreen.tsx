@@ -199,6 +199,9 @@ export default function ModelScreen({ onBack, onChanged }: ModelScreenProps) {
         <p className="model-note">
           O download pode ser interrompido e retomado; o arquivo parcial fica no aparelho.
         </p>
+        <p className="model-note">
+          Demucs e o modelo htdemucs_6s (distribuído por StemSplitio) são MIT.
+        </p>
       </section>
     </main>
   )

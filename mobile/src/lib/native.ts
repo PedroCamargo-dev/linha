@@ -26,6 +26,8 @@ export interface DeviceInfo {
   isLowRam: boolean
   /** Núcleos disponíveis para o ONNX. */
   cores: number
+  /** Espaço livre em `filesDir`, em bytes; `0` quando indisponível. */
+  freeBytes: number
 }
 
 /** Evento `downloadProgress` emitido pelo downloader nativo. */
@@ -179,6 +181,18 @@ export function isSeparationCancelled(err: unknown): boolean {
     if (typeof code === 'string' && /cancel/i.test(code)) return true
   }
   return /cancel/i.test(separationErrorText(err))
+}
+
+/**
+ * true quando `separate` rejeitou porque o modelo ainda não foi baixado
+ * (`ERR_MODEL` no plugin). Pura.
+ */
+export function isModelMissing(err: unknown): boolean {
+  if (typeof err === 'object' && err !== null) {
+    const code = (err as { code?: unknown }).code
+    if (typeof code === 'string' && code === 'ERR_MODEL') return true
+  }
+  return false
 }
 
 /**

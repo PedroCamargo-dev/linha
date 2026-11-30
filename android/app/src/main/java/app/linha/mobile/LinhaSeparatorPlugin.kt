@@ -66,7 +66,7 @@ class LinhaSeparatorPlugin : Plugin() {
         }
     }
 
-    /** `deviceInfo`: RAM total, flag low-RAM e núcleos do aparelho. */
+    /** `deviceInfo`: RAM total, flag low-RAM, núcleos e espaço livre. */
     @PluginMethod
     fun deviceInfo(call: PluginCall) {
         val info = DeviceInfo.read(context)
@@ -74,6 +74,7 @@ class LinhaSeparatorPlugin : Plugin() {
         result.put("totalRamBytes", info.totalRamBytes)
         result.put("isLowRam", info.isLowRam)
         result.put("cores", info.cores)
+        result.put("freeBytes", info.freeBytes)
         call.resolve(result)
     }
 
@@ -97,10 +98,12 @@ class LinhaSeparatorPlugin : Plugin() {
     fun importAudio(call: PluginCall) {
         val uri = call.getString("uri")
         val name = call.getString("name") ?: ""
-        val sessionId = call.getString("sessionId")
+        // Mesma validação estrita de `separate`/`renderMix`: o id vira caminho
+        // de pasta, então `..` ou `/` não podem passar pela fronteira do plugin.
+        val sessionId = validSessionId(call.getString("sessionId"))
 
-        if (uri.isNullOrBlank() || sessionId.isNullOrBlank()) {
-            call.reject("Parâmetros ausentes: uri e sessionId", "ERR_IMPORT_ARGS")
+        if (uri.isNullOrBlank() || sessionId == null) {
+            call.reject("Parâmetros ausentes ou sessão inválida: uri e sessionId", "ERR_IMPORT_ARGS")
             return
         }
 
@@ -139,7 +142,11 @@ class LinhaSeparatorPlugin : Plugin() {
             return
         }
 
-        val usable = context.filesDir.usableSpace
+        val repo = repository
+        // Um `.part` já ocupa espaço: só é preciso baixar o restante, mantendo
+        // a reserva mínima livre para o fim do download.
+        val partBytes = if (repo.partFile.isFile) repo.partFile.length() else 0L
+        val usable = context.filesDir.usableSpace + partBytes
         val required = MODEL_BYTES + MODEL_MIN_FREE_BYTES
         if (usable < required) {
             call.reject(
@@ -150,13 +157,11 @@ class LinhaSeparatorPlugin : Plugin() {
         }
 
         cancelRequested.set(false)
-        val repo = repository
         downloadJob = scope.launch {
             try {
                 repo.file.parentFile?.mkdirs()
 
                 // Feedback imediato de retomada: anuncia o que já está no `.part`.
-                val partBytes = if (repo.partFile.isFile) repo.partFile.length() else 0L
                 if (partBytes in 1 until MODEL_BYTES) {
                     val initial = JSObject()
                     initial.put("received", partBytes)

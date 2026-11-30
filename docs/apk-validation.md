@@ -103,6 +103,45 @@ diferem 2 LSB (6,10e-5), o que é quantização de ida e volta, não desvio de
 algoritmo. O port Kotlin reproduz a referência amostra a amostra, sem
 desvio de janela, chunk ou normalização.
 
+## MP3 (caminho `AudioDecoder.decodeWithCodec`) — E2E no emulador
+
+O golden cobre WAV 44,1 kHz; o caminho comprimido (MP3/M4A/FLAC/OGG) só
+tinha revisão de código. Este teste exercita `audio/mpeg` de verdade,
+incluindo reamostragem 48 kHz → 44,1 kHz e mono → estéreo.
+
+```bash
+ffmpeg -y -i /tmp/opencode/dreams.wav -t 10 -ar 48000 -ac 2 \
+  -c:a libmp3lame -b:a 192k /tmp/opencode/mp3-stereo-10s.mp3
+ffmpeg -y -i /tmp/opencode/dreams.wav -t 10 -ar 48000 -ac 1 \
+  -c:a libmp3lame -b:a 128k /tmp/opencode/mp3-mono-10s.mp3
+ffprobe -v error -show_entries format=duration,size \
+  -show_entries stream=sample_rate,channels,codec_name \
+  -of default=nw=1 /tmp/opencode/mp3-stereo-10s.mp3   # 10.000000 s, 48000 Hz, 2 canais, mp3
+ffprobe -v error -show_entries format=duration,size \
+  -show_entries stream=sample_rate,channels,codec_name \
+  -of default=nw=1 /tmp/opencode/mp3-mono-10s.mp3     # 10.000000 s, 48000 Hz, 1 canal, mp3
+```
+
+Os dois arquivos foram enviados para `/sdcard/Download`, indexados no
+MediaStore e importados pela folha SAF real (`Escolher música → Downloads`).
+A separação começou automaticamente e terminou em `done`:
+
+| arquivo | sessão | `durationSec` da fonte | `elapsedSec` | os 6 stems |
+|---|---|---:|---:|---|
+| `mp3-stereo-10s.mp3` | `167cf06e-a2db-4d20-bbd9-9d22070dd45b` | 10,032 | 23,687 | 44.100 Hz, 2 canais, 10,000000 s cada |
+| `mp3-mono-10s.mp3` | `db0687df-699f-4031-a68f-c8abb40e7291` | 10,032 | 23,152 | 44.100 Hz, 2 canais, 10,000000 s cada |
+
+O `probeAudio` lê 10,032 s no MP3 por causa do padding do encoder; os WAVs
+saem com 10,000000 s. A diferença é **0,032 s**, dentro da tolerância de
+0,1 s, e todos os stems saem 44,1 kHz estéreo — inclusive o arquivo mono,
+que é duplicado para os dois canais. Nenhuma correção em `AudioDecoder` foi
+necessária; o caminho por `MediaCodec` passou de ponta a ponta.
+
+Depois do teste instrumentado (`:app:connectedDebugAndroidTest` reinstala o
+app e limpa os dados), o APK final foi revalidado com uma nova importação do
+MP3 estéreo: sessão `9d5f6d11-dab6-4704-aa02-3e9fd7a5eb3c`, `elapsedSec`
+23,182, estado `done`, os 6 stems gravados.
+
 ## E2E no emulador
 
 Sessão `golden-10s` (`cd689876-4516-4468-8544-f53ec203c1db`), clipe de 10 s:
@@ -114,7 +153,7 @@ Sessão `golden-10s` (`cd689876-4516-4468-8544-f53ec203c1db`), clipe de 10 s:
 | Tocar | `Tocar` → `Pausar`; os 6 `<audio>` em `currentTime = 6,46 s`, todos `paused = false`, desvio 0 ms |
 | Mute | `M` de Vocal: `aria-pressed=true`, lane com opacidade 0,35; desmutar volta a opacidade 1 |
 | Solo | `S` de Bateria: Bateria em opacidade 1, as outras 5 em 0,35; `aria-pressed=true`; liberar restaura todas |
-| Seek na timeline | tap a 50 %: os 6 stems em **5,003 s**, playhead em **50,03 %**; tap a 70 % tocando: stems em 7,725 s (75,4 % após o tempo de leitura) |
+| Seek na timeline | tap a 50 %: os 6 stems em **5,003 s**, playhead em **50,03 %**; tap a 70 % tocando: stems em 7,725 s (77,25 % após o tempo de leitura) |
 | Compartilhar mix | folha Android abriu com **“Sharing 1 file” / `mix.wav`**; sem erro "Failed to find configured root" |
 | Reiniciar | `force-stop` + `am start`: Home voltou com `golden-10s` no topo como **Pronta**; tocar na linha reabriu o Mixer com os 6 stems |
 
@@ -123,6 +162,52 @@ Prints: `/tmp/opencode/t16-home-start.png`,
 `/tmp/opencode/t16-e2e-seek.png`, `/tmp/opencode/t16-e2e-mutesolo.png`,
 `/tmp/opencode/t16-e2e-share.png`, `/tmp/opencode/t16-reopen-mixer.png`,
 `/tmp/opencode/t16-final-home.png`.
+
+## Serviço, wakelock e backup
+
+- **`allowBackup`**: o manifesto do APK construído diz
+  `android:allowBackup(0x01010280)=false`
+  (`aapt2 dump xmltree --file AndroidManifest.xml
+  release/linha-0.3.0-debug.apk | grep allowBackup`). Nada de áudio do
+  usuário ou modelo no Auto Backup.
+- **Wakelock durante a separação**: com a separação do MP3 estéreo rodando,
+  `dumpsys power` mostrou
+  `PARTIAL_WAKE_LOCK 'Linha:separation' ACQ=-15s304ms (uid=10222 pid=5627)`.
+  No fim, `REL Linha:separation` e `Wake Locks: size=0`.
+- **Cancelamento**: a run foi cancelada no meio; o `native-state.json`
+  ficou `{"state":"error","error":"Separação cancelada"}` e o log mostrou
+  `REL Linha:separation` (20:13:10.173), com `Wake Locks: size=0`.
+- Os prints do cold start e do launcher estão em
+  `/tmp/opencode/v2-coldstart.png` e `/tmp/opencode/v2-launcher.png`.
+
+## Primeiro uso sem modelo
+
+Com o modelo renomeado para `.onnx.bak` e o app reiniciado:
+
+| Passo | Resultado |
+|---|---|
+| Home | ação primária **“Baixar modelo (136 MB)”**, “Escolher música” como secundária e a nota “O modelo é necessário para separar…” |
+| Importar sem modelo | `mp3-stereo-10s.mp3` importou; a tela Separação mostrou **“Modelo necessário”** com **“Baixar modelo”** |
+| Estado da sessão | `session.json` permaneceu `status: "imported"`, sem `error`; nenhum `native-state.json` foi gravado |
+| “Baixar modelo” | abriu a tela **Modelo** (com a atribuição MIT do Demucs/modelo) |
+| Depois | modelo restaurado e a sessão de teste apagada |
+
+## Pré-checagem de disco antes de separar
+
+Simulado no AVD com uma sessão `space-test` de `durationSec` 600 (10:00):
+
+```bash
+# sessão imported com duração de 10 min
+adb shell run-as app.linha.mobile dd if=/dev/zero \
+  of=files/space-fill bs=1M count=3200
+adb shell df -k /data/user/0   # 803.328 KB livres
+```
+
+Ao abrir a sessão, a tela mostrou **“Espaço insuficiente: faltam 232 MB
+livres para separar esta música.”** e o serviço não foi iniciado (não há
+`native-state.json`). O arquivo de enchimento foi apagado e o espaço voltou
+a 4.080.160 KB; a sessão simulada também foi removida. A regra de cálculo
+(`spaceShortfall`, em `mobile/src/lib/limits.ts`) tem teste unitário.
 
 ## Tempos no emulador
 
@@ -142,8 +227,8 @@ Referência Python no host: 12,4 s para o mesmo clipe (RTF 1,24).
 ## APK
 
 - Caminho: `release/linha-0.3.0-debug.apk` (gerado por `npm run apk`)
-- Tamanho: **138.584.865 bytes (133 MiB)**
-- SHA-256: `fb3e31ec04ff3df9bbc070f241fd62c37924913de821dceb99f1a7252a176676`
+- Tamanho: **138.871.991 bytes (132.4 MiB)**
+- SHA-256: `86e55bd3bce96d53f79ead942add66a8785fa3a053dc8cc34cdf4e664736fe8b`
 - Instalação: `adb install -r release/linha-0.3.0-debug.apk` → **Success**
 
 ## Checklist de aparelho físico — PENDENTE
@@ -165,8 +250,13 @@ APK acima, e preencher sem estimar:
 
 - O `--verify` da referência falha no RMS de stems quase silenciosos desta
   faixa real; isso é esperado para o limiar sintético e está registrado acima.
-- O teste golden cobre exatamente o caminho de 44,1 kHz estéreo. MP3 e 48 kHz
-  não são amostra-a-amostra porque os reamostradores (Python/soxr × Kotlin)
-  diferem; a comparação desses casos é aproximada.
+- O golden cobre exatamente o caminho de 44,1 kHz estéreo. MP3 e 48 kHz
+  também foram exercitados de ponta a ponta (seção MP3), mas a comparação
+  com a referência Python não é amostra-a-amostra porque os reamostradores
+  (Python/soxr × Kotlin) diferem; a conferência desses casos é de duração,
+  taxa e canais.
+- O `AudioDecoderTest` instrumentado cobre só o caminho `audio/raw`; o
+  caminho `audio/mpeg` está coberto pelo E2E manual acima, não por um
+  fixture instrumentado.
 - O emulador não mede bateria, temperatura nem tela apagada de forma
   representativa; por isso o checklist real fica pendente.

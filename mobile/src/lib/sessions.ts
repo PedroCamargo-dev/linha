@@ -212,6 +212,9 @@ export async function listSessions(): Promise<SessionMeta[]> {
 
 /** Apaga a sessão inteira (fonte, stems, peaks e JSONs). */
 export async function deleteSession(id: string): Promise<void> {
+  // Sem id não há pasta para apagar: evita `rmdir("sessions/")` e a remoção
+  // de todas as sessões por um argumento vazio.
+  if (!id || id.trim() === '') throw new Error('Id de sessão inválido')
   await Filesystem.rmdir({
     path: `${SESSIONS_DIR}/${id}`,
     directory: Directory.Data,
@@ -220,7 +223,7 @@ export async function deleteSession(id: string): Promise<void> {
 }
 
 /**
- * Bytes ocupados pela sessão: fonte + stems + peaks.
+ * Bytes ocupados pela sessão: fonte + stems + peaks + mix.
  * Arquivo ausente conta zero (sessão parcial ou em erro).
  */
 export async function storageBytes(session: SessionMeta): Promise<number> {
@@ -228,6 +231,8 @@ export async function storageBytes(session: SessionMeta): Promise<number> {
   const paths = [full.source]
   if (full.stems) paths.push(...Object.values(full.stems))
   if (full.peaks) paths.push(full.peaks)
+  // O mix renderizado também ocupa o espaço da sessão mostrado na Home.
+  paths.push(sessionPath(session.id, 'mix.wav'))
 
   let total = 0
   for (const path of paths) {

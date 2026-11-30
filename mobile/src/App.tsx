@@ -104,6 +104,7 @@ export default function App() {
           setActiveSession(null)
           setScreen('home')
         }}
+        onOpenModel={() => setScreen('model')}
       />
     )
   }

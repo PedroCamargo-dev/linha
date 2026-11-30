@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_DURATION_SEC, canImport, requiredBytes } from './limits'
+import { MAX_DURATION_SEC, canImport, requiredBytes, spaceShortfall } from './limits'
 
 // Constantes espelhadas da política de importação (Kotlin é a autoridade; ver brief Task 3).
 // 1 MB = 1.000.000 bytes (decimal). Faixa de trabalho 85e6 bytes/min + 200e6 base + modelo 136.428.532.
@@ -37,6 +37,22 @@ describe('requiredBytes', () => {
   it('scales linearly with duration in minutes', () => {
     expect(requiredBytes(120, true)).toBe(2 * BYTES_PER_MIN + BASE_BYTES)
     expect(requiredBytes(600, true)).toBe(10 * BYTES_PER_MIN + BASE_BYTES)
+  })
+})
+
+describe('spaceShortfall', () => {
+  it('returns 0 when free space covers the requirement', () => {
+    expect(spaceShortfall(180, 455_000_000, true)).toBe(0)
+    expect(spaceShortfall(180, 10e9, true)).toBe(0)
+  })
+
+  it('returns the missing bytes when the device is short', () => {
+    expect(spaceShortfall(180, 400_000_000, true)).toBe(55_000_000)
+    expect(spaceShortfall(60, 0, true)).toBe(285_000_000)
+  })
+
+  it('counts the model when it is not downloaded yet', () => {
+    expect(spaceShortfall(60, 0, false)).toBe(285_000_000 + 136_428_532)
   })
 })
 

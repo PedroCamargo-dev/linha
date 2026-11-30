@@ -207,9 +207,11 @@ export default function Timeline({
           />
         ))}
 
-        <div className="timeline-overlay" aria-hidden="true">
+        {/* `span` (e não `div`) para `.timeline-lane:last-of-type` casar a
+            última lane — o overlay é o único outro filho. */}
+        <span className="timeline-overlay" aria-hidden="true">
           <span className="timeline-playhead" style={{ left: `${fraction * 100}%` }} />
-        </div>
+        </span>
       </div>
     </div>
   )
