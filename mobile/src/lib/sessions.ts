@@ -123,6 +123,60 @@ export async function readSession(id: string): Promise<SessionMeta | null> {
   }
 }
 
+/** Envelope min/max de um bucket de 100 ms do `peaks.json`. */
+export type PeakBucket = [number, number]
+
+/** Envelope de cada stem, na forma que o card do Mixer desenha. */
+export type SessionPeaks = Record<Stem, PeakBucket[]>
+
+/** Mapa com os seis stems vazios (cache ausente ou inválido). */
+export function emptyPeaks(): SessionPeaks {
+  const peaks = {} as SessionPeaks
+  for (const stem of STEM_UI_ORDER) peaks[stem] = []
+  return peaks
+}
+
+/**
+ * Lê `sessions/<id>/peaks.json` (`{stem: [[min, max], ...]}`, um bucket por
+ * 100 ms, com o último parcial). Um arquivo ausente, um JSON corrompido ou um
+ * envelope inválido vira lista vazia — o card desenha uma linha reta e a tela
+ * nunca falha só por causa da forma de onda.
+ */
+export async function readPeaks(sessionId: string): Promise<SessionPeaks> {
+  try {
+    const { data } = await Filesystem.readFile({
+      path: sessionPath(sessionId, 'peaks.json'),
+      directory: Directory.Data,
+      encoding: Encoding.UTF8,
+    })
+    if (typeof data !== 'string') return emptyPeaks()
+
+    const parsed: unknown = JSON.parse(data)
+    if (typeof parsed !== 'object' || parsed === null) return emptyPeaks()
+
+    const record = parsed as Record<string, unknown>
+    const peaks = emptyPeaks()
+    for (const stem of STEM_UI_ORDER) {
+      const value = record[stem]
+      if (!Array.isArray(value)) continue
+      peaks[stem] = value.filter(isPeakBucket).map(([min, max]) => [min, max])
+    }
+    return peaks
+  } catch {
+    return emptyPeaks()
+  }
+}
+
+/** Um par `[min, max]` finito; qualquer outra coisa é descartada. */
+function isPeakBucket(value: unknown): value is PeakBucket {
+  return (
+    Array.isArray(value) &&
+    value.length >= 2 &&
+    Number.isFinite(value[0]) &&
+    Number.isFinite(value[1])
+  )
+}
+
 /** Cria e grava uma sessão com `status: 'imported'`. */
 export async function createSession(input: NewSession): Promise<SessionMeta> {
   const meta: SessionMeta = {

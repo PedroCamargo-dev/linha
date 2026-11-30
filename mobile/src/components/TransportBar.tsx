@@ -1,6 +1,11 @@
 // Transporte do Mixer: tocar/pausar, relógio `m:ss` e slider de posição.
+//
+// O slider mostra a posição durante o arrasto localmente e só pede o seek no
+// `pointerup`/tecla solta: um `onChange` de range dispara a cada passo e um
+// seek por passo reposicionaria os seis stems dezenas de vezes.
 // Tokens apenas, 1px de borda, raio <= 2px, sem glow; alvos >= 44px.
 
+import { useState } from 'react'
 import { formatClock } from '../lib/playback'
 
 export interface TransportBarProps {
@@ -16,6 +21,13 @@ export interface TransportBarProps {
   onSeek: (seconds: number) => void
 }
 
+/** Grampeia o instante em `[0, total]` (ou `[0, ∞)` sem duração). */
+function clampTime(value: number, total: number): number {
+  const finite = Number.isFinite(value) ? value : 0
+  const upper = total > 0 ? total : Number.POSITIVE_INFINITY
+  return Math.min(Math.max(finite, 0), upper)
+}
+
 export default function TransportBar({
   playing,
   currentTime,
@@ -24,10 +36,14 @@ export default function TransportBar({
   onSeek,
 }: TransportBarProps) {
   const total = Number.isFinite(duration) && duration > 0 ? duration : 0
-  const value = Math.min(
-    Math.max(Number.isFinite(currentTime) ? currentTime : 0, 0),
-    total > 0 ? total : 0,
-  )
+  // Durante o arrasto, o thumb segue o dedo mesmo com o relógio tocando.
+  const [draft, setDraft] = useState<number | null>(null)
+  const value = draft ?? clampTime(currentTime, total)
+
+  const commit = (seconds: number) => {
+    setDraft(null)
+    onSeek(clampTime(seconds, total))
+  }
 
   return (
     <div className="transport" role="group" aria-label="Transporte">
@@ -54,7 +70,16 @@ export default function TransportBar({
         value={value}
         aria-label="Posição da reprodução"
         aria-valuetext={`${formatClock(value)} de ${formatClock(total)}`}
-        onChange={(event) => onSeek(Number(event.currentTarget.value))}
+        onChange={(event) => setDraft(clampTime(Number(event.currentTarget.value), total))}
+        onPointerUp={(event) => {
+          if (draft !== null) commit(Number(event.currentTarget.value))
+        }}
+        onKeyUp={(event) => {
+          if (draft !== null) commit(Number(event.currentTarget.value))
+        }}
+        onBlur={() => {
+          if (draft !== null) commit(draft)
+        }}
       />
     </div>
   )

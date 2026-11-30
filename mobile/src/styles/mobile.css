@@ -28,6 +28,7 @@ body {
 
 .mobile-board {
   box-sizing: border-box;
+  height: 100%;
   min-height: 100%;
   width: 100%;
   display: flex;
@@ -689,6 +690,50 @@ body {
 
 .mixer-body {
   gap: 16px;
+  /* Espaço para o transporte fixo não cobrir o último card. */
+  padding-bottom: calc(160px + env(safe-area-inset-bottom));
+}
+
+/* Nome da música + compartilhamento do mix, na faixa do cabeçalho. */
+.mixer-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.mixer-heading-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mixer-song {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--chalk);
+  overflow-wrap: anywhere;
+}
+
+.mixer-share {
+  flex: 0 0 auto;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* Transporte preso ao rodapé; os cards rolam por baixo. */
+.mixer-transport {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  padding: 8px max(12px, env(safe-area-inset-right))
+    calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: var(--board);
 }
 
 .transport {
@@ -714,7 +759,7 @@ body {
   color: var(--chalk-2);
 }
 
-.transport-seek {
+input.transport-seek {
   grid-column: 1 / -1;
   -webkit-appearance: none;
   appearance: none;
@@ -727,14 +772,14 @@ body {
   cursor: pointer;
 }
 
-.transport-seek::-webkit-slider-runnable-track {
+input.transport-seek::-webkit-slider-runnable-track {
   height: 4px;
   border: 1px solid var(--line-2);
   border-radius: 1px;
   background: var(--board);
 }
 
-.transport-seek::-webkit-slider-thumb {
+input.transport-seek::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
   height: 16px;
@@ -744,14 +789,14 @@ body {
   background: var(--chalk-2);
 }
 
-.transport-seek::-moz-range-track {
+input.transport-seek::-moz-range-track {
   height: 4px;
   border: 1px solid var(--line-2);
   border-radius: 1px;
   background: var(--board);
 }
 
-.transport-seek::-moz-range-thumb {
+input.transport-seek::-moz-range-thumb {
   width: 16px;
   height: 16px;
   border: 1px solid var(--chalk);
@@ -759,44 +804,355 @@ body {
   background: var(--chalk-2);
 }
 
-.transport-seek:focus-visible {
+input.transport-seek:focus-visible {
   outline: 1px solid var(--line-3);
   outline-offset: 2px;
 }
 
-/* Área reservada aos cards de stem (Task 14 preenche os controles). */
-.mixer-cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+/* ---------- timeline compartilhada ---------- */
+
+.timeline {
+  --lane-patch: 92px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  background: var(--board-2);
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.mixer-card-placeholder {
+.timeline-ruler {
+  display: flex;
+  height: 26px;
+  border-bottom: 1px solid var(--line);
+  background: var(--board-3);
+}
+
+.timeline-ruler-pad {
+  flex: 0 0 var(--lane-patch);
+  width: var(--lane-patch);
+  border-right: 1px solid var(--line);
+}
+
+.timeline-ruler-scale {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.timeline-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 2px;
+  padding-left: 4px;
+  border-left: 1px solid var(--line);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--chalk-3);
+  white-space: nowrap;
+}
+
+.timeline-tick.first {
+  justify-content: flex-start;
+  padding-left: 2px;
+  border-left: 0;
+}
+
+.timeline-tick.last {
+  justify-content: flex-end;
+  padding-right: 2px;
+  padding-left: 0;
+  border-left: 0;
+  transform: translateX(-100%);
+}
+
+.timeline-lanes {
+  position: relative;
+}
+
+.timeline-lane {
+  display: flex;
+  align-items: stretch;
+  height: 72px;
+  border-bottom: 1px solid var(--line);
   background: var(--board-2);
 }
 
-.mixer-card-name {
+.timeline-lane:last-of-type {
+  border-bottom: 0;
+}
+
+.timeline-lane-selected {
+  background: var(--board-3);
+  box-shadow: inset 2px 0 0 var(--k);
+}
+
+.timeline-patch {
+  flex: 0 0 var(--lane-patch);
+  width: var(--lane-patch);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-right: 1px solid var(--line);
+}
+
+.timeline-patch-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  font-size: 13px;
+  height: 18px;
+  padding: 0 4px;
+}
+
+.timeline-chip {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--k);
+}
+
+.timeline-lane-name {
+  min-width: 0;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--chalk-2);
+  line-height: 1;
+  color: var(--chalk);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.mixer-card-note {
-  flex: 0 0 auto;
-  font-size: 12px;
+.timeline-keys {
+  display: flex;
+  padding: 0 2px;
+}
+
+.timeline-key {
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-2);
+  border-radius: 1px;
+  background: transparent;
   color: var(--chalk-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.timeline-key:active {
+  background: var(--line);
+}
+
+.timeline-key.on {
+  background: var(--chalk);
+  border-color: var(--chalk);
+  color: var(--board);
+}
+
+.timeline-key.solo.on {
+  background: var(--c2);
+  border-color: var(--c2);
+  color: var(--board);
+}
+
+.timeline-lane-wave {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 72px;
+  padding: 3px 4px;
+  transition: opacity 160ms var(--ease);
+}
+
+.timeline-lane-dim .timeline-lane-wave {
+  opacity: 0.35;
+}
+
+.timeline-waveform {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--board);
+}
+
+/* Playhead sobre as seis lanes, na mesma escala x das ondas. */
+.timeline-overlay {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  bottom: 0;
+  left: calc(var(--lane-patch) + 4px);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.timeline-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--chalk);
+}
+
+.timeline-playhead::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--chalk);
+}
+
+/* ---------- inspetor da lane selecionada ---------- */
+
+.lane-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  background: var(--board-2);
+}
+
+.lane-inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lane-inspector-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--chalk);
+}
+
+.lane-inspector-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lane-inspector-label {
+  flex: 0 0 auto;
+  width: 34px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  color: var(--chalk-3);
+  text-transform: uppercase;
+}
+
+.lane-inspector-value {
+  flex: 0 0 auto;
+  width: 38px;
+  text-align: right;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--chalk-3);
+}
+
+input.lane-slider {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  accent-color: var(--k);
+  cursor: pointer;
+}
+
+input.lane-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 1px;
+  background: var(--board);
+}
+
+input.lane-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -6px;
+  border: 1px solid var(--k);
+  border-radius: 2px;
+  background: var(--chalk-2);
+}
+
+input.lane-slider::-moz-range-track {
+  height: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 1px;
+  background: var(--board);
+}
+
+input.lane-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--k);
+  border-radius: 2px;
+  background: var(--chalk-2);
+}
+
+input.lane-slider:focus-visible {
+  outline: 1px solid var(--line-3);
+  outline-offset: 2px;
+}
+
+.lane-inspector-level {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lane-meter {
+  position: relative;
+  flex: 1 1 auto;
+  height: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 1px;
+  background: var(--board);
+  overflow: hidden;
+}
+
+.lane-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--k);
+  transition: width 120ms var(--ease);
+}
+
+.lane-inspector-share {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-lane-wave,
+  .lane-meter-fill {
+    transition: none;
+  }
 }
 
 /* ---------- placeholders ---------- */
