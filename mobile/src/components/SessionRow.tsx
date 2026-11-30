@@ -4,6 +4,7 @@
 import { useState } from 'react'
 
 export interface SessionRowProps {
+  sessionId: string
   name: string
   durationSec: number
   createdAt: string | number | Date
@@ -35,6 +36,7 @@ export function formatCreatedAt(createdAt: string | number | Date): string {
 }
 
 export default function SessionRow({
+  sessionId,
   name,
   durationSec,
   createdAt,
@@ -76,6 +78,7 @@ export default function SessionRow({
         <button
           type="button"
           className="session-menu"
+          data-session-id={sessionId}
           onClick={() => setMenuOpen((open) => !open)}
           aria-expanded={menuOpen}
           aria-label={`Ações de ${name}`}

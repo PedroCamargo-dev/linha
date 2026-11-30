@@ -4,7 +4,7 @@
 // confirmação de exclusão e rodapé Modelo/Diagnóstico/Sobre.
 // O fluxo de importação (escolher → copiar → gravar sessão → navegar) mora aqui.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ScreenHeader from '../components/ScreenHeader'
 import SessionRow from '../components/SessionRow'
 import { formatBytes } from '../lib/format'
@@ -70,6 +70,17 @@ function actionLabel(status: SessionStatus): string {
   return status === 'error' ? 'Tentar de novo' : 'Abrir'
 }
 
+/** Devolve o foco ao botão ⋯ da linha que abriu a confirmação. */
+function focusSessionMenu(sessionId: string) {
+  const buttons = document.querySelectorAll<HTMLElement>('[data-session-id]')
+  for (const button of buttons) {
+    if (button.dataset.sessionId === sessionId) {
+      button.focus()
+      return
+    }
+  }
+}
+
 export default function HomeScreen({
   onImported,
   onOpenSession,
@@ -87,6 +98,27 @@ export default function HomeScreen({
   const [message, setMessage] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<SessionMeta | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const importRef = useRef<HTMLButtonElement>(null)
+
+  // Ao abrir a confirmação, o foco entra no diálogo (o botão Cancelar).
+  useEffect(() => {
+    if (pendingDelete) cancelRef.current?.focus()
+  }, [pendingDelete])
+
+  // Esc cancela e devolve o foco ao ⋯ da linha.
+  useEffect(() => {
+    if (!pendingDelete) return
+    const sessionId = pendingDelete.id
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || deletingId) return
+      event.preventDefault()
+      setPendingDelete(null)
+      window.requestAnimationFrame(() => focusSessionMenu(sessionId))
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [pendingDelete, deletingId])
 
   async function chooseMusic() {
     if (importing) return
@@ -129,6 +161,13 @@ export default function HomeScreen({
     }
   }
 
+  function closeDelete() {
+    if (deletingId) return
+    const sessionId = pendingDelete?.id
+    setPendingDelete(null)
+    if (sessionId) window.requestAnimationFrame(() => focusSessionMenu(sessionId))
+  }
+
   async function confirmDelete() {
     const target = pendingDelete
     if (!target || deletingId || target.status === 'separating') return
@@ -138,6 +177,8 @@ export default function HomeScreen({
     try {
       await onDeleteSession(target)
       setPendingDelete(null)
+      // A linha sumiu: o foco vai para a ação principal da Home.
+      window.requestAnimationFrame(() => importRef.current?.focus())
     } catch (err) {
       setMessage(`Não foi possível apagar a sessão: ${errorText(err)}`)
     } finally {
@@ -163,6 +204,7 @@ export default function HomeScreen({
         </div>
 
         <button
+          ref={importRef}
           type="button"
           className="btn btn-primary"
           onClick={() => void chooseMusic()}
@@ -189,6 +231,7 @@ export default function HomeScreen({
             {sessions.map((session) => (
               <SessionRow
                 key={session.id}
+                sessionId={session.id}
                 name={session.name}
                 durationSec={session.durationSec}
                 createdAt={session.createdAt}
@@ -201,32 +244,41 @@ export default function HomeScreen({
             ))}
           </ul>
         )}
+      </section>
 
-        {pendingDelete ? (
+      {pendingDelete ? (
+        <div
+          className="delete-scrim"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeDelete()
+          }}
+        >
           <div
-            className="delete-confirm"
+            className="delete-dialog"
             role="alertdialog"
+            aria-modal="true"
             aria-labelledby="delete-confirm-title"
             aria-describedby="delete-confirm-text"
           >
-            <p id="delete-confirm-title" className="delete-confirm-title">
+            <p id="delete-confirm-title" className="delete-dialog-title">
               Apagar “{pendingDelete.name}”?
             </p>
-            <p id="delete-confirm-text" className="delete-confirm-text">
+            <p id="delete-confirm-text" className="delete-dialog-text">
               A fonte, os stems e os peaks serão apagados deste aparelho.
             </p>
-            <div className="delete-confirm-actions">
+            <div className="delete-dialog-actions">
               <button
+                ref={cancelRef}
                 type="button"
                 className="btn"
-                onClick={() => setPendingDelete(null)}
+                onClick={closeDelete}
                 disabled={deletingId !== null}
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                className="btn delete-confirm-ok"
+                className="btn delete-dialog-ok"
                 onClick={() => void confirmDelete()}
                 disabled={deletingId !== null}
               >
@@ -234,8 +286,8 @@ export default function HomeScreen({
               </button>
             </div>
           </div>
-        ) : null}
-      </section>
+        </div>
+      ) : null}
 
       <nav className="home-footer" aria-label="Navegação">
         <button type="button" className="footer-link" onClick={onOpenModel}>
