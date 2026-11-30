@@ -19,3 +19,7 @@ android/.gradle/
 android/local.properties
 android/app/build/
 android/build/
+
+# Referência ONNX (tools/onnx-reference)
+tools/onnx-reference/.venv/
+tools/onnx-reference/out/

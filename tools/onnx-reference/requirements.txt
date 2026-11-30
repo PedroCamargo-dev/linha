@@ -1,0 +1,4 @@
+demucs-onnx==0.3.4
+onnxruntime
+soundfile
+soxr
