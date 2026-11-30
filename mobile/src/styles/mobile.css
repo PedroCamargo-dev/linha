@@ -129,6 +129,12 @@ body {
   border-color: var(--line-3);
 }
 
+.btn:disabled {
+  border-color: var(--line);
+  color: var(--chalk-3);
+  cursor: default;
+}
+
 /* ---------- home ---------- */
 
 .home-screen {
@@ -159,6 +165,35 @@ body {
   font-size: 14px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+}
+
+/* Mensagem de importação (recusa ou falha), com a razão vinda do nativo. */
+.home-message {
+  margin: 0;
+  padding-left: 8px;
+  border-left: 1px solid var(--line-3);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--chalk-2);
+}
+
+/* ---------- separação (placeholder da Task 12) ---------- */
+
+.separation-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--chalk);
+  overflow-wrap: anywhere;
+}
+
+.separation-id {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--chalk-3);
+  overflow-wrap: anywhere;
 }
 
 /* ---------- sessões ---------- */

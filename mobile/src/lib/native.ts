@@ -26,10 +26,29 @@ export interface DownloadProgress {
   total: number
 }
 
+/** Opções de `importAudio`. */
+export interface ImportAudioOptions {
+  /** URI do arquivo escolhido (`content://` ou `file://`). */
+  uri: string
+  /** Nome original, usado para derivar a extensão de `source.<ext>`. */
+  name: string
+  /** Id da sessão; o arquivo vai para `sessions/<id>/source.<ext>`. */
+  sessionId: string
+}
+
+/** Resultado de `importAudio`; `path` é absoluto (dentro de `filesDir`). */
+export interface ImportedAudio {
+  path: string
+  durationSec: number
+  sampleRate: number
+}
+
 /** Contrato do plugin nativo LinhaSeparator. */
 export interface LinhaSeparatorPlugin {
   /** Lê o status do modelo em files/models no app. */
   modelStatus(): Promise<ModelStatus>
+  /** Sonda, valida e copia o áudio escolhido para `files/sessions/<id>`. */
+  importAudio(options: ImportAudioOptions): Promise<ImportedAudio>
   /** Baixa (ou retoma) o modelo; emite `downloadProgress`. */
   downloadModel(): Promise<{ path: string; bytes: number }>
   /** Interrompe o download preservando o `.part` para retomar. */

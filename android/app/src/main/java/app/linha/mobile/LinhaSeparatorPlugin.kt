@@ -40,6 +40,46 @@ class LinhaSeparatorPlugin : Plugin() {
     }
 
     /**
+     * `importAudio`: sonda a duração/taxa, aplica [ImportPolicy] e copia o
+     * arquivo escolhido para `files/sessions/<id>/source.<ext>`.
+     * Resolve `{path, durationSec, sampleRate}` com `path` absoluto.
+     */
+    @PluginMethod
+    fun importAudio(call: PluginCall) {
+        val uri = call.getString("uri")
+        val name = call.getString("name") ?: ""
+        val sessionId = call.getString("sessionId")
+
+        if (uri.isNullOrBlank() || sessionId.isNullOrBlank()) {
+            call.reject("Parâmetros ausentes: uri e sessionId", "ERR_IMPORT_ARGS")
+            return
+        }
+
+        val importer = AudioImporter(context, File(context.filesDir, "sessions"))
+        scope.launch {
+            try {
+                val imported = importer.importAudio(uri, name, sessionId)
+                val result = JSObject()
+                result.put("path", imported.path.absolutePath)
+                result.put("durationSec", imported.durationSec)
+                result.put("sampleRate", imported.sampleRate)
+                call.resolve(result)
+            } catch (e: ImportBlockedException) {
+                val code = when (e.decision.reason) {
+                    ImportReason.DURATION -> "ERR_BLOCKED_DURATION"
+                    ImportReason.SPACE -> "ERR_BLOCKED_SPACE"
+                    else -> "ERR_BLOCKED"
+                }
+                call.reject(e.message ?: "Importação recusada", code)
+            } catch (e: UnsupportedAudioException) {
+                call.reject(e.message ?: "Formato de áudio não suportado", "ERR_UNSUPPORTED_AUDIO")
+            } catch (e: Exception) {
+                call.reject(e.message ?: "Falha ao importar o áudio", "ERR_IMPORT")
+            }
+        }
+    }
+
+    /**
      * `downloadModel`: baixa o modelo para `files/models`, retomando um `.part` existente.
      * Emite `downloadProgress {received,total}` e resolve `{path, bytes}`.
      */
