@@ -1,5 +1,6 @@
 package app.linha.mobile
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -65,6 +66,72 @@ class StreamingResamplerTest {
         }
         assertTrue("canal esquerdo vazio", leftPeak > 8000)
         assertTrue("canal direito não ficou em silêncio: $rightPeak", rightPeak < 50)
+    }
+
+    @Test
+    fun drainRecoversBacklogWithoutDuplicatingInput() {
+        val fromRate = 48_000
+        val toRate = 44_100
+        val input = oneKhzSine(fromRate = fromRate, frames = 12_000)
+
+        // Referência: buffer de saída grande, sem backlog.
+        val reference = collect(
+            StreamingResampler(fromRate, toRate, channels = 1),
+            input,
+            channels = 1,
+            chunkFrames = 4096,
+        )
+
+        // Saída minúscula (100 amostras): o resto sai exclusivamente por drain().
+        val resampler = StreamingResampler(fromRate, toRate, channels = 1)
+        val tiny = ShortArray(100)
+        val collected = ShortArray(input.size * 2)
+        var written = 0
+        var offset = 0
+
+        fun append(produced: Int) {
+            System.arraycopy(tiny, 0, collected, written, produced)
+            written += produced
+        }
+
+        while (offset < input.size) {
+            val count = minOf(2048, input.size - offset)
+            val block = input.copyOfRange(offset, offset + count)
+            append(resampler.process(block, count, tiny))
+            // Drena o backlog antes de alimentar o próximo bloco (nunca reenvia a entrada).
+            while (resampler.pendingFrames > 0) {
+                val produced = resampler.drain(tiny)
+                assertTrue("drain sem progresso", produced > 0)
+                append(produced)
+            }
+            offset += count
+        }
+        while (true) {
+            val produced = resampler.flush(tiny)
+            if (produced == 0) break
+            append(produced)
+        }
+
+        assertEquals("tamanho após drenar", reference.size, written)
+        assertArrayEquals(reference, collected.copyOf(written))
+
+        // pendingFrames reporta exatamente o que drain() entrega.
+        val probe = StreamingResampler(fromRate, toRate, channels = 1)
+        val block = oneKhzSine(fromRate, frames = 4096)
+        val head = ShortArray(100)
+        assertTrue(probe.process(block, block.size, head) <= head.size)
+        val pending = probe.pendingFrames
+        assertTrue("deveria haver backlog, pending=$pending", pending > 0)
+
+        var drained = 0
+        val chunk = ShortArray(64)
+        while (true) {
+            val produced = probe.drain(chunk)
+            if (produced == 0) break
+            drained += produced
+        }
+        assertEquals("backlog informado", pending, drained)
+        assertEquals("drain sem backlog", 0, probe.drain(chunk))
     }
 
     /** Processa [input] em blocos de [chunkFrames] frames e devolve a saída acumulada. */

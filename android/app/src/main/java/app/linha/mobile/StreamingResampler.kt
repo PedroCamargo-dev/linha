@@ -21,6 +21,12 @@ import kotlin.math.sqrt
  * é mais necessária. A memória é proporcional a [taps], nunca ao áudio inteiro.
  * Ao final, [flush] completa a cauda com zeros e limita a saída ao número
  * esperado de frames (`ceil(framesDeEntrada × toRate / fromRate)`).
+ *
+ * Contrato de saída pequena: se `output` não couber tudo, [process] emite o que
+ * cabe e guarda o resto como backlog — **o bloco já foi consumido**. Nunca
+ * repita `process` com o mesmo `input`/`count` para "tentar de novo": isso
+ * duplicaria o áudio. Use [pendingFrames] para dimensionar o buffer e
+ * [drain] para esvaziar o backlog sem reanexar a entrada.
  */
 class StreamingResampler(
     private val fromRate: Int,
@@ -72,18 +78,50 @@ class StreamingResampler(
     }
 
     /**
+     * Frames de saída já prontos e ainda não escritos (backlog).
+     *
+     * Útil para dimensionar o buffer de [drain]. Depois de [flush], o que falta
+     * é completado chamando [flush] novamente (não [drain]).
+     */
+    val pendingFrames: Int
+        get() {
+            if (!canEmitAt(totalOut)) return 0
+            // canEmitAt é monotônica (verdadeiro e depois falso): busca binária.
+            var low = 0L
+            var high = ((framesInBuffer + 2 * taps) * ratio).toLong() + 2
+            while (low + 1 < high) {
+                val middle = (low + high) / 2
+                if (canEmitAt(totalOut + middle)) low = middle else high = middle
+            }
+            return (low + 1).toInt()
+        }
+
+    /**
      * Consome [count] amostras de [input] (intercaladas, `count / channels`
      * frames) e escreve até `output.size` amostras intercaladas em [output].
      *
-     * Retorna quantas amostras foram escritas a partir de `output[0]`. O
-     * chamador deve repetir a chamada com um buffer maior se a saída não couber;
-     * nada é perdido, pois o estado só avança para o que foi escrito.
+     * Retorna quantas amostras foram escritas a partir de `output[0]`. O bloco
+     * de entrada é consumido por inteiro, mesmo que a saída não caiba: o que
+     * não coube fica no backlog. Para esvaziá-lo, chame [drain] com um buffer
+     * maior — **não** repita esta chamada com o mesmo [input], isso duplicaria
+     * o áudio. Consulte [pendingFrames] para saber quantos frames faltam.
      */
     fun process(input: ShortArray, count: Int, output: ShortArray): Int {
         require(count >= 0 && count <= input.size) { "count fora de input" }
         require(count % channels == 0) { "count deve ser múltiplo de channels" }
         append(input, count)
+        return drain(output)
+    }
 
+    /**
+     * Esvazia o backlog de saída sem consumir nova entrada.
+     *
+     * Escreve até `output.size` amostras intercaladas e devolve quantas foram
+     * escritas. É a forma segura de recuperar o que [process] não coube em
+     * `output`: chamar [process] com `count = 0` é equivalente a chamar [drain].
+     * Depois de [flush], termine a cauda chamando [flush] novamente.
+     */
+    fun drain(output: ShortArray): Int {
         var written = 0
         while (written + channels <= output.size && canEmit()) {
             emit(output, written)
@@ -114,8 +152,11 @@ class StreamingResampler(
     }
 
     /** Verifica se o próximo frame de saída já tem [taps] amostras disponíveis. */
-    private fun canEmit(): Boolean {
-        val base = baseIndex()
+    private fun canEmit(): Boolean = canEmitAt(totalOut)
+
+    /** Versão de [canEmit] para o frame de saída [out] (usada por [pendingFrames]). */
+    private fun canEmitAt(out: Long): Boolean {
+        val base = floor(half + out / ratio).toLong() - half + 1
         return base >= streamStart && base + taps <= streamStart + framesInBuffer
     }
 
