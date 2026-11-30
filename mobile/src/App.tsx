@@ -1,11 +1,12 @@
 // Casca mobile da Linha APK v1.
-// Navegação simples por estado: home | model | diagnostics | about | separation.
-// Model e Separação usam telas reais; Diagnostics/About são placeholders mínimos
-// (Task 15 substitui) e o Mixer chega na Task 13.
+// Navegação simples por estado: home | model | diagnostics | about | separation | mixer.
+// Model, Separação e Mixer usam telas reais; Diagnostics/About são placeholders
+// mínimos (Task 15 substitui).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ScreenHeader from './components/ScreenHeader'
 import HomeScreen, { MODEL_STATUS_NOT_DOWNLOADED } from './screens/HomeScreen'
+import MixerScreen from './screens/MixerScreen'
 import ModelScreen from './screens/ModelScreen'
 import SeparationScreen from './screens/SeparationScreen'
 import { LinhaSeparator, formatModelStatus } from './lib/native'
@@ -27,32 +28,13 @@ const SCREEN_TITLE: Record<Exclude<Screen, 'home' | 'separation' | 'mixer'>, str
 }
 
 /**
- * Placeholder da tela de Mixer até a Task 13.
- *
- * A Task 11 só garante a navegação: uma sessão `done` abre aqui com nome e id.
- * O player de seis stems e o transporte chegam na Task 13.
+ * Placeholder das telas de Diagnostics/About até a Task 15.
  */
-function MixerPlaceholder({
-  session,
-  onBack,
-}: {
-  session: SessionMeta | null
-  onBack: () => void
-}) {
+function PlaceholderScreen({ title, onBack }: { title: string; onBack: () => void }) {
   return (
-    <main className="mobile-board placeholder-screen mixer-screen">
-      <ScreenHeader title="Mixer" onBack={onBack} />
-      <section className="home-body" aria-label="Mixer">
-        {session ? (
-          <>
-            <p className="separation-name">{session.name}</p>
-            <p className="separation-id mono">{session.id}</p>
-            <p className="placeholder-note">Player de stems em construção.</p>
-          </>
-        ) : (
-          <p className="placeholder-note">Abra uma sessão pronta para mixar.</p>
-        )}
-      </section>
+    <main className="mobile-board placeholder-screen">
+      <ScreenHeader title={title} onBack={onBack} />
+      <p className="placeholder-note">Em construção.</p>
     </main>
   )
 }
@@ -145,7 +127,7 @@ export default function App() {
   }
 
   if (screen === 'mixer') {
-    return <MixerPlaceholder session={activeSession} onBack={() => setScreen('home')} />
+    return <MixerScreen session={activeSession} onBack={() => setScreen('home')} />
   }
 
   if (screen === 'model') {
@@ -183,9 +165,6 @@ export default function App() {
   }
 
   return (
-    <main className="mobile-board placeholder-screen">
-      <ScreenHeader title={SCREEN_TITLE[screen]} onBack={() => setScreen('home')} />
-      <p className="placeholder-note">Em construção.</p>
-    </main>
+    <PlaceholderScreen title={SCREEN_TITLE[screen]} onBack={() => setScreen('home')} />
   )
 }

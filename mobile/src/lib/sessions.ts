@@ -57,6 +57,15 @@ export function sessionPath(id: string, file: string): string {
   return `${SESSIONS_DIR}/${id}/${file}`
 }
 
+/**
+ * Caminho absoluto de um arquivo relativo a `filesDir`, sem o esquema
+ * `file://` (o player entrega esse caminho a `Capacitor.convertFileSrc`).
+ */
+export async function absolutePath(relative: string): Promise<string> {
+  const { uri } = await Filesystem.getUri({ path: relative, directory: Directory.Data })
+  return uri.startsWith('file://') ? uri.slice('file://'.length) : uri
+}
+
 /** Ordena as sessões da mais nova para a mais antiga, sem mutar a entrada. */
 export function sortSessions(sessions: SessionMeta[]): SessionMeta[] {
   return [...sessions].sort((a, b) => b.createdAt - a.createdAt)
