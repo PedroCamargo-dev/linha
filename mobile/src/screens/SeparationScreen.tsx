@@ -2,13 +2,16 @@
 //
 // Ao entrar, consulta `sessionState` antes de qualquer coisa: uma run viva é
 // acompanhada (sem um segundo serviço), `done` abre no Mixer e `error` mostra a
-// razão. Só um estado ocioso inicia `separate`. O `session.json` é do JS:
-// gravamos `separating` antes de começar, `done`/`error` no fim e restauramos
-// `imported` quando o cancelamento chega antes do serviço assumir a sessão.
+// razão. Só um estado ocioso inicia `separate`, e antes dele o portão de RAM
+// (`deviceInfo` → `classifyDevice`) avisa em 4 GB ou bloqueia abaixo de 3,5 GiB.
+// O `session.json` é do JS: gravamos `separating` antes de começar,
+// `done`/`error` no fim e restauramos `imported` quando o cancelamento chega
+// antes do serviço assumir a sessão.
 
 import { useEffect, useRef, useState } from 'react'
 import ProgressBar from '../components/ProgressBar'
 import ScreenHeader from '../components/ScreenHeader'
+import { classifyDevice, deviceGb } from '../lib/device'
 import {
   LinhaSeparator,
   isSeparationCancelled,
@@ -39,6 +42,9 @@ export interface SeparationScreenProps {
 
 type Phase = 'checking' | 'running' | 'error' | 'cancelled'
 
+/** Portão de memória antes de iniciar o serviço. */
+type Gate = 'idle' | 'warn' | 'blocked' | 'declined'
+
 /** Intervalo de reconciliação com o serviço nativo. */
 const POLL_MS = 1000
 
@@ -63,6 +69,8 @@ export default function SeparationScreen({
   onDeleted,
 }: SeparationScreenProps) {
   const [phase, setPhase] = useState<Phase>('checking')
+  const [gate, setGate] = useState<Gate>('idle')
+  const [deviceGbValue, setDeviceGbValue] = useState(0)
   const [progress, setProgress] = useState<SeparationProgress | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [cancelling, setCancelling] = useState(false)
@@ -326,12 +334,58 @@ export default function SeparationScreen({
     }
   }
 
+  /** Lê a RAM do aparelho; sem plugin (navegador) conta como liberado. */
+  async function readDeviceGate() {
+    try {
+      const info = await LinhaSeparator.deviceInfo()
+      return { cls: classifyDevice(info.totalRamBytes), gb: deviceGb(info.totalRamBytes) }
+    } catch {
+      return { cls: 'ok' as const, gb: 0 }
+    }
+  }
+
+  /**
+   * Portão antes de iniciar: `blocked` mostra o bloqueio sem chamar o serviço;
+   * `warn` pede confirmação; `ok` inicia como antes.
+   */
+  async function startWithGate() {
+    if (!metaRef.current || !aliveRef.current) return
+    const { cls, gb } = await readDeviceGate()
+    if (!aliveRef.current || phaseRef.current === 'running') return
+    setDeviceGbValue(gb)
+    if (cls === 'blocked') {
+      setGate('blocked')
+      setPhaseSafe('checking')
+      return
+    }
+    if (cls === 'warn') {
+      setGate('warn')
+      setPhaseSafe('checking')
+      return
+    }
+    setGate('idle')
+    await start()
+  }
+
+  /** `Continuar` no aviso de 4 GB: só então o serviço começa. */
+  function acceptWarning() {
+    setGate('idle')
+    void start()
+  }
+
+  /** `Cancelar` no aviso: fica na tela, sem iniciar o serviço. */
+  function declineWarning() {
+    setGate('declined')
+    setPhaseSafe('checking')
+  }
+
   function retry() {
     if (deleting) return
     setConfirmingDelete(false)
+    setGate('idle')
     setMessage(null)
     setPhaseSafe('checking')
-    void start()
+    void startWithGate()
   }
 
   async function remove() {
@@ -394,8 +448,8 @@ export default function SeparationScreen({
         setPhaseSafe('error')
         return
       }
-      // `idle`/`imported`/`running` sem processo vivo: pode começar do zero.
-      await start()
+      // `idle`/`imported`/`running` sem processo vivo: portão de RAM e início.
+      await startWithGate()
     })()
 
     return () => {
@@ -432,6 +486,34 @@ export default function SeparationScreen({
     return () => window.clearInterval(timer)
   }, [phase])
 
+  const deleteConfirm = confirmingDelete ? (
+    <div
+      className="separation-confirm"
+      role="group"
+      aria-label="Confirmar exclusão da sessão"
+    >
+      <p className="model-note">Apagar a fonte e os stems parciais desta sessão?</p>
+      <div className="separation-actions">
+        <button
+          type="button"
+          className="btn"
+          onClick={() => setConfirmingDelete(false)}
+          disabled={deleting}
+        >
+          Manter
+        </button>
+        <button
+          type="button"
+          className="btn delete-dialog-ok"
+          onClick={() => void remove()}
+          disabled={deleting}
+        >
+          {deleting ? 'Apagando…' : 'Apagar'}
+        </button>
+      </div>
+    </div>
+  ) : null
+
   return (
     <main className="mobile-board separation-screen">
       <ScreenHeader title="Separação" onBack={onBack} />
@@ -443,10 +525,78 @@ export default function SeparationScreen({
               <p className="separation-id mono">{session.id}</p>
             </div>
 
-            {phase === 'checking' ? (
+            {phase === 'checking' && gate === 'idle' ? (
               <p className="model-message" role="status">
                 Verificando a separação…
               </p>
+            ) : null}
+
+            {gate === 'warn' ? (
+              <div className="separation-policy" role="group" aria-label="Aviso de memória">
+                <p className="separation-policy-title">Memória limitada</p>
+                <p className="home-message">
+                  Este aparelho tem {deviceGbValue} GB; a separação pode falhar por
+                  memória. Continuar?
+                </p>
+                <div className="separation-actions">
+                  <button type="button" className="btn" onClick={declineWarning}>
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={acceptWarning}
+                  >
+                    Continuar
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {gate === 'blocked' ? (
+              <div className="separation-policy" role="alert">
+                <p className="separation-policy-title">Separação indisponível</p>
+                <p className="home-message">
+                  Este aparelho tem {deviceGbValue} GB de RAM. A separação precisa de
+                  3,5 GB ou mais para rodar com segurança. Você ainda pode importar e
+                  ouvir outras músicas.
+                </p>
+                <div className="separation-actions">
+                  <button type="button" className="btn btn-primary" onClick={onBack}>
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setConfirmingDelete(true)}
+                    disabled={deleting}
+                  >
+                    Apagar
+                  </button>
+                </div>
+                {deleteConfirm}
+              </div>
+            ) : null}
+
+            {gate === 'declined' ? (
+              <div className="separation-policy">
+                <p className="home-message" role="status">
+                  Separação não iniciada.
+                </p>
+                <div className="separation-actions">
+                  <button type="button" className="btn" onClick={onBack}>
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={retry}
+                    disabled={deleting}
+                  >
+                    Tentar de novo
+                  </button>
+                </div>
+              </div>
             ) : null}
 
             {phase === 'running' ? (
@@ -508,35 +658,7 @@ export default function SeparationScreen({
                   </button>
                 </div>
 
-                {confirmingDelete ? (
-                  <div
-                    className="separation-confirm"
-                    role="group"
-                    aria-label="Confirmar exclusão da sessão"
-                  >
-                    <p className="model-note">
-                      Apagar a fonte e os stems parciais desta sessão?
-                    </p>
-                    <div className="separation-actions">
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => setConfirmingDelete(false)}
-                        disabled={deleting}
-                      >
-                        Manter
-                      </button>
-                      <button
-                        type="button"
-                        className="btn delete-dialog-ok"
-                        onClick={() => void remove()}
-                        disabled={deleting}
-                      >
-                        {deleting ? 'Apagando…' : 'Apagar'}
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
+                {deleteConfirm}
               </div>
             ) : null}
           </>

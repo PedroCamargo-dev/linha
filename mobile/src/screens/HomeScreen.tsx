@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import ScreenHeader from '../components/ScreenHeader'
 import SessionRow from '../components/SessionRow'
+import { classifyDevice, deviceNotice } from '../lib/device'
 import { formatBytes } from '../lib/format'
 import { LinhaSeparator } from '../lib/native'
 import { pickAudio } from '../lib/picker'
@@ -98,8 +99,34 @@ export default function HomeScreen({
   const [message, setMessage] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<SessionMeta | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  // Aviso de RAM do aparelho (4 GB → "warn"; abaixo de 3,5 GiB → "blocked").
+  const [deviceWarning, setDeviceWarning] = useState<{
+    text: string
+    blocked: boolean
+  } | null>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
   const importRef = useRef<HTMLButtonElement>(null)
+
+  // Chip discreto de memória: importar/ouvir seguem liberados nos dois casos.
+  useEffect(() => {
+    let active = true
+    LinhaSeparator.deviceInfo()
+      .then((info) => {
+        if (!active) return
+        const text = deviceNotice(info.totalRamBytes)
+        setDeviceWarning(
+          text
+            ? { text, blocked: classifyDevice(info.totalRamBytes) === 'blocked' }
+            : null,
+        )
+      })
+      .catch(() => {
+        // sem plugin (navegador): nenhum aviso, a Home continua normal
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Ao abrir a confirmação, o foco entra no diálogo (o botão Cancelar).
   useEffect(() => {
@@ -192,10 +219,21 @@ export default function HomeScreen({
 
       <section className="home-body" aria-label="Início" aria-busy={loading}>
         <div className="home-summary">
-          <span className={`model-chip${modelReady ? ' model-chip-ready' : ''}`} role="status">
-            <span className="model-chip-dot" aria-hidden="true" />
-            {modelStatus}
-          </span>
+          <div className="home-chips">
+            <span className={`model-chip${modelReady ? ' model-chip-ready' : ''}`} role="status">
+              <span className="model-chip-dot" aria-hidden="true" />
+              {modelStatus}
+            </span>
+            {deviceWarning ? (
+              <span
+                className={`model-chip device-chip${deviceWarning.blocked ? ' device-chip-blocked' : ''}`}
+                role="status"
+              >
+                <span className="model-chip-dot" aria-hidden="true" />
+                {deviceWarning.text}
+              </span>
+            ) : null}
+          </div>
           {storageTotal !== null ? (
             <span className="storage-total mono" aria-label="Armazenamento usado">
               {formatBytes(storageTotal)}

@@ -18,6 +18,16 @@ export interface ModelStatus {
   version: string
 }
 
+/** Informações do aparelho para a política de execução (espelha DeviceInfo.kt). */
+export interface DeviceInfo {
+  /** RAM total reportada pelo ActivityManager, em bytes. */
+  totalRamBytes: number
+  /** true quando o Android classifica o aparelho como low-RAM. */
+  isLowRam: boolean
+  /** Núcleos disponíveis para o ONNX. */
+  cores: number
+}
+
 /** Evento `downloadProgress` emitido pelo downloader nativo. */
 export interface DownloadProgress {
   /** Bytes já gravados no `.part` ou no arquivo final. */
@@ -106,6 +116,8 @@ export interface SeparateOptions {
 export interface LinhaSeparatorPlugin {
   /** Lê o status do modelo em files/models no app. */
   modelStatus(): Promise<ModelStatus>
+  /** Lê RAM total, flag low-RAM e núcleos do aparelho. */
+  deviceInfo(): Promise<DeviceInfo>
   /** Sonda, valida e copia o áudio escolhido para `files/sessions/<id>`. */
   importAudio(options: ImportAudioOptions): Promise<ImportedAudio>
   /** Baixa (ou retoma) o modelo; emite `downloadProgress`. */

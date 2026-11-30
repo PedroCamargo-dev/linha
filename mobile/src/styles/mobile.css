@@ -159,6 +159,15 @@ body {
   min-height: 30px;
 }
 
+/* Chips do modelo e da RAM; quebram em linha antes de empurrar o storage. */
+.home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .model-chip {
   display: inline-flex;
   align-items: center;
@@ -186,6 +195,25 @@ body {
 .model-chip-ready .model-chip-dot {
   border-color: var(--c3);
   background: var(--c3);
+}
+
+/* Aviso de RAM: âmbar em 4 GB; vermelho abaixo de 3,5 GiB. Sem bloquear. */
+.device-chip {
+  color: var(--chalk-2);
+}
+
+.device-chip .model-chip-dot {
+  border-color: var(--c2);
+  background: var(--c2);
+}
+
+.device-chip-blocked {
+  border-color: var(--line-3);
+}
+
+.device-chip-blocked .model-chip-dot {
+  border-color: var(--danger);
+  background: var(--danger);
 }
 
 .storage-total {
@@ -359,6 +387,25 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Portão de memória (aviso de 4 GB ou bloqueio abaixo de 3,5 GiB). */
+.separation-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  background: var(--board-2);
+}
+
+.separation-policy-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--chalk);
 }
 
 .separation-actions {
@@ -1155,11 +1202,49 @@ input.lane-slider:focus-visible {
   }
 }
 
-/* ---------- placeholders ---------- */
+/* ---------- diagnóstico e sobre ---------- */
 
-.placeholder-screen {
-  min-height: 100%;
+.diagnostics-group,
+.about-group,
+.about-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
+
+.section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--chalk-2);
+}
+
+.about-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--chalk-2);
+}
+
+.about-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.about-list li {
+  padding-left: 8px;
+  border-left: 1px solid var(--line-3);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--chalk-2);
+}
+
+/* ---------- placeholders ---------- */
 
 .placeholder-note {
   margin: 0;

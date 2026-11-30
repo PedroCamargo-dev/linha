@@ -66,6 +66,17 @@ class LinhaSeparatorPlugin : Plugin() {
         }
     }
 
+    /** `deviceInfo`: RAM total, flag low-RAM e núcleos do aparelho. */
+    @PluginMethod
+    fun deviceInfo(call: PluginCall) {
+        val info = DeviceInfo.read(context)
+        val result = JSObject()
+        result.put("totalRamBytes", info.totalRamBytes)
+        result.put("isLowRam", info.isLowRam)
+        result.put("cores", info.cores)
+        call.resolve(result)
+    }
+
     /** `modelStatus`: status do modelo em `files/models`. */
     @PluginMethod
     fun modelStatus(call: PluginCall) {

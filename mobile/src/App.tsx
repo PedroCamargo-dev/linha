@@ -1,10 +1,10 @@
 // Casca mobile da Linha APK v1.
 // Navegação simples por estado: home | model | diagnostics | about | separation | mixer.
-// Model, Separação e Mixer usam telas reais; Diagnostics/About são placeholders
-// mínimos (Task 15 substitui).
+// Todas as telas são reais; Diagnóstico e Sobre voltam para a Home.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import ScreenHeader from './components/ScreenHeader'
+import AboutScreen from './screens/AboutScreen'
+import DiagnosticsScreen from './screens/DiagnosticsScreen'
 import HomeScreen, { MODEL_STATUS_NOT_DOWNLOADED } from './screens/HomeScreen'
 import MixerScreen from './screens/MixerScreen'
 import ModelScreen from './screens/ModelScreen'
@@ -20,24 +20,6 @@ import {
 } from './lib/sessions'
 
 export type Screen = 'home' | 'model' | 'diagnostics' | 'about' | 'separation' | 'mixer'
-
-const SCREEN_TITLE: Record<Exclude<Screen, 'home' | 'separation' | 'mixer'>, string> = {
-  model: 'Modelo',
-  diagnostics: 'Diagnóstico',
-  about: 'Sobre',
-}
-
-/**
- * Placeholder das telas de Diagnostics/About até a Task 15.
- */
-function PlaceholderScreen({ title, onBack }: { title: string; onBack: () => void }) {
-  return (
-    <main className="mobile-board placeholder-screen">
-      <ScreenHeader title={title} onBack={onBack} />
-      <p className="placeholder-note">Em construção.</p>
-    </main>
-  )
-}
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home')
@@ -141,30 +123,32 @@ export default function App() {
     )
   }
 
-  if (screen === 'home') {
-    return (
-      <HomeScreen
-        onImported={(session) => {
-          setActiveSession(session)
-          setScreen('separation')
-        }}
-        onOpenSession={(session) => {
-          void openSessionRow(session)
-        }}
-        onDeleteSession={removeSession}
-        onOpenModel={() => setScreen('model')}
-        onOpenDiagnostics={() => setScreen('diagnostics')}
-        onOpenAbout={() => setScreen('about')}
-        sessions={sessions}
-        loading={sessionsLoading}
-        storageTotal={storageTotal}
-        modelStatus={modelStatus}
-        modelReady={modelReady}
-      />
-    )
+  if (screen === 'diagnostics') {
+    return <DiagnosticsScreen onBack={() => setScreen('home')} />
+  }
+
+  if (screen === 'about') {
+    return <AboutScreen onBack={() => setScreen('home')} />
   }
 
   return (
-    <PlaceholderScreen title={SCREEN_TITLE[screen]} onBack={() => setScreen('home')} />
+    <HomeScreen
+      onImported={(session) => {
+        setActiveSession(session)
+        setScreen('separation')
+      }}
+      onOpenSession={(session) => {
+        void openSessionRow(session)
+      }}
+      onDeleteSession={removeSession}
+      onOpenModel={() => setScreen('model')}
+      onOpenDiagnostics={() => setScreen('diagnostics')}
+      onOpenAbout={() => setScreen('about')}
+      sessions={sessions}
+      loading={sessionsLoading}
+      storageTotal={storageTotal}
+      modelStatus={modelStatus}
+      modelReady={modelReady}
+    />
   )
 }
