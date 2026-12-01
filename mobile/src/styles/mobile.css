@@ -858,8 +858,8 @@ body {
 /* ---------- faixa de canais ---------- */
 
 .channel-strip {
-  flex: 0 0 156px;
-  width: 156px;
+  flex: 0 0 168px;
+  width: 168px;
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--line);
@@ -1158,10 +1158,10 @@ input.channel-range:focus-visible {
   transform: translateX(-100%);
 }
 
-/* Em telas estreitas, a penúltima marca encosta no rótulo final; some só o
-   texto dela, mantendo a linha da régua. */
+/* Em telas estreitas, o rótulo final encosta no penúltimo; some só o texto
+   final, mantendo a linha da régua — o transporte já mostra a duração. */
 @media (max-width: 430px) {
-  .timeline-tick.crowded .timeline-tick-label {
+  .timeline-tick.last .timeline-tick-label {
     visibility: hidden;
   }
 }

@@ -132,14 +132,11 @@ export default function Timeline({
         <div className="timeline-ruler-inner">
           {ruler.map((tick, index) => {
             const last = index === ruler.length - 1
-            const crowded = ruler.length >= 5 && index === ruler.length - 2
             const tickFraction = duration > 0 ? tick / duration : 0
             return (
               <span
                 key={tick}
-                className={`timeline-tick${index === 0 ? ' first' : ''}${last ? ' last' : ''}${
-                  crowded ? ' crowded' : ''
-                }`}
+                className={`timeline-tick${index === 0 ? ' first' : ''}${last ? ' last' : ''}`}
                 style={{ left: `${tickFraction * 100}%` }}
               >
                 <span className="timeline-tick-label">{formatClock(tick)}</span>
