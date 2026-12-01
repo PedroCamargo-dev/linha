@@ -15,10 +15,24 @@ import java.nio.FloatBuffer
  * otimização `ALL_OPT`) e reutilizada em todas as chamadas; [close] libera a
  * sessão e as opções.
  *
+ * Execution providers, na ordem de preferência:
+ * 1. **NNAPI** (NPU/GPU via Android Neural Networks API) — **desligado** por
+ *    padrão ([ENABLE_NNAPI]): no AVD ele cai no driver `nnapi-reference`
+ *    (CPU) e mediu 487,7 s para 60 s de áudio contra 68,0 s do CPU;
+ * 2. **XNNPACK** (CPU otimizado) — **desligado** por padrão
+ *    ([ENABLE_XNNPACK]): no AVD de 6 GB a sessão chega a ~4,8 GiB de RSS e o
+ *    `lmkd` mata o processo;
+ * 3. **CPU** do ONNX Runtime — configuração padrão e melhor medida.
+ *
+ * As medições estão em `docs/apk-validation.md`. Se a criação com
+ * aceleradores falhar, a sessão é recriada só com a CPU: o app nunca regride
+ * para erro duro por causa de um EP. [provider] expõe a cadeia que a sessão
+ * aceitou (ex.: `CPU`), para o diagnóstico e para a validação no emulador.
+ *
  * Este caminho depende da biblioteca nativa do Android, por isso não tem teste
  * unitário de JVM: é exercitado no emulador (Tasks 9 e 16).
  */
-class OnnxInfer(modelFile: File, threads: Int = DEFAULT_THREADS) : Infer {
+class OnnxInfer(modelFile: File, override val threads: Int = DEFAULT_THREADS) : Infer {
 
     init {
         require(threads >= 1) { "threads deve ser >= 1" }
@@ -27,19 +41,79 @@ class OnnxInfer(modelFile: File, threads: Int = DEFAULT_THREADS) : Infer {
 
     private val environment: OrtEnvironment = OrtEnvironment.getEnvironment()
 
-    private val options: OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(threads)
-        setInterOpNumThreads(1)
-        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+    private val options: OrtSession.SessionOptions
+    private val session: OrtSession
+
+    /** Cadeia de EPs aceita pela sessão, na ordem configurada. */
+    override val provider: String
+
+    init {
+        val loaded = try {
+            open(modelFile, threads, accelerate = true)
+        } catch (error: Throwable) {
+            // VirtualMachineError não é recuperável: não tenta de novo.
+            if (error is VirtualMachineError) throw error
+            open(modelFile, threads, accelerate = false)
+        }
+        session = loaded.session
+        options = loaded.options
+        provider = loaded.provider
     }
 
-    private val session: OrtSession = try {
-        environment.createSession(modelFile.absolutePath, options)
-    } catch (error: Throwable) {
-        // Não deixa as opções nativas vazarem quando a sessão não abre.
-        options.close()
-        throw error
+    private class Opened(
+        val session: OrtSession,
+        val options: OrtSession.SessionOptions,
+        val provider: String,
+    )
+
+    /**
+     * Abre a sessão com as opções pedidas. Com [accelerate], tenta NNAPI e
+     * XNNPACK antes do CPU; sem, fica só no CPU do ONNX Runtime.
+     */
+    private fun open(modelFile: File, threads: Int, accelerate: Boolean): Opened {
+        val opts = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(threads)
+            setInterOpNumThreads(1)
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL)
+            setMemoryPatternOptimization(true)
+            setCPUArenaAllocator(true)
+        }
+        var created: OrtSession? = null
+        try {
+            val eps = mutableListOf<String>()
+            if (accelerate) {
+                // Medições no AVD (docs/apk-validation.md): NNAPI cai no driver
+                // `nnapi-reference` e é 7,4x mais lento; XNNPACK estoura a
+                // memória de 6 GB. Ambos ficam desligados por padrão.
+                if (ENABLE_NNAPI && tryAdd { opts.addNnapi() }) eps += NNAPI_EP
+                if (ENABLE_XNNPACK && tryAdd { opts.addXnnpack(xnnpackOptions(threads)) }) {
+                    eps += XNNPACK_EP
+                }
+            }
+            created = environment.createSession(modelFile.absolutePath, opts)
+            eps += CPU_EP
+            return Opened(created, opts, eps.joinToString(","))
+        } catch (error: Throwable) {
+            created?.close()
+            opts.close()
+            throw error
+        }
     }
+
+    /** Registra um EP opcional; falha isolada não impede o resto. */
+    private fun tryAdd(add: () -> Unit): Boolean = try {
+        add()
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun xnnpackOptions(threads: Int): Map<String, String> = mapOf(
+        "intra_op_num_threads" to threads.toString(),
+        // Evita a contenção entre o pool do ORT e o pool interno do XNNPACK.
+        "allow_spinning" to "0",
+    )
 
     private var closed = false
 
@@ -90,8 +164,28 @@ class OnnxInfer(modelFile: File, threads: Int = DEFAULT_THREADS) : Infer {
     }
 
     companion object {
+        /** Teto de threads: 8+ núcleos incluem little cores que só atrasam. */
+        const val MAX_THREADS = 6
+
         /** Threads intra-op usadas por padrão (o serviço pode sobrescrever). */
-        const val DEFAULT_THREADS = 4
+        val DEFAULT_THREADS: Int
+            get() = Runtime.getRuntime().availableProcessors().coerceIn(1, MAX_THREADS)
+
+        private const val NNAPI_EP = "NNAPI"
+        private const val XNNPACK_EP = "XNNPACK"
+        private const val CPU_EP = "CPU"
+
+        /**
+         * Prefere NNAPI antes do XNNPACK. `false` até existir medição em
+         * aparelho com acelerador real (no AVD o driver de referência só atrasa).
+         */
+        const val ENABLE_NNAPI = false
+
+        /**
+         * Tenta XNNPACK no CPU. `false` por padrão: no AVD de 6 GB a sessão
+         * incha até o `lmkd` matar o processo (ver `docs/apk-validation.md`).
+         */
+        const val ENABLE_XNNPACK = false
 
         private const val INPUT_NAME = "mix"
         private const val OUTPUT_NAME = "stems"

@@ -141,6 +141,8 @@ describe('createSession / writeSession / readSession', () => {
       createdAt: 7,
       status: 'done',
       elapsedSec: 42.5,
+      threads: 6,
+      provider: 'NNAPI,XNNPACK,CPU',
       stems: {
         vocals: 'sessions/full/stems/vocals.wav',
         drums: 'sessions/full/stems/drums.wav',

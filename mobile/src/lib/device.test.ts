@@ -6,6 +6,7 @@ import {
   deviceGb,
   deviceNotice,
   formatBytes,
+  onnxThreads,
   secondsPerChunk,
 } from './device'
 
@@ -70,6 +71,21 @@ describe('secondsPerChunk', () => {
   it('divide o tempo total pelo número de trechos', () => {
     expect(secondsPerChunk(12, 10)).toBe(6)
     expect(secondsPerChunk(0, 10)).toBe(0)
+  })
+})
+
+describe('onnxThreads', () => {
+  it('limita os núcleos a 1..6 (little cores atrapalham)', () => {
+    expect(onnxThreads(8)).toBe(6)
+    expect(onnxThreads(6)).toBe(6)
+    expect(onnxThreads(4)).toBe(4)
+    expect(onnxThreads(2.7)).toBe(2)
+  })
+
+  it('nunca devolve menos de uma thread, mesmo sem núcleos', () => {
+    expect(onnxThreads(0)).toBe(1)
+    expect(onnxThreads(-3)).toBe(1)
+    expect(onnxThreads(Number.NaN)).toBe(1)
   })
 })
 

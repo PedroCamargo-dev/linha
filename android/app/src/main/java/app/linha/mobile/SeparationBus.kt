@@ -31,6 +31,10 @@ sealed interface SeparationEvent {
         override val sessionId: String,
         val stems: Map<String, String>,
         val elapsedSec: Double,
+        /** Threads intra-op efetivas da sessão ONNX. */
+        val threads: Int,
+        /** Cadeia de EPs aceita (ex.: `NNAPI,XNNPACK,CPU`). */
+        val provider: String,
     ) : SeparationEvent
 
     /** Fim com falha (ou cancelamento); a mensagem já vem pronta para a UI. */

@@ -14,6 +14,12 @@ import kotlin.math.min
  */
 interface Infer : Closeable {
     fun infer(mixPlanar: FloatArray): Array<FloatArray>
+
+    /** Threads intra-op efetivas; `0` quando o backend não informa. */
+    val threads: Int get() = 0
+
+    /** Cadeia de execution providers (ex.: `NNAPI,XNNPACK,CPU`). */
+    val provider: String get() = "CPU"
 }
 
 /**

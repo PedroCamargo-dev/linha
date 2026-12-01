@@ -223,9 +223,10 @@ class LinhaSeparatorPlugin : Plugin() {
 
     /**
      * `separate`: inicia (ou acompanha) a separação da sessão no serviço em
-     * primeiro plano. Resolve `{stems: {stem: caminho relativo}, elapsedSec}`
-     * quando o serviço publica `Done` e rejeita no `Error`. Com a mesma sessão
-     * já em execução, apenas espera; com outra, rejeita `busy`.
+     * primeiro plano. Resolve `{stems: {stem: caminho relativo}, elapsedSec,
+     * threads, provider}` quando o serviço publica `Done` e rejeita no `Error`.
+     * Com a mesma sessão já em execução, apenas espera; com outra, rejeita
+     * `busy`.
      */
     @PluginMethod
     fun separate(call: PluginCall) {
@@ -369,6 +370,8 @@ class LinhaSeparatorPlugin : Plugin() {
                     val result = JSObject()
                     result.put("stems", stems)
                     result.put("elapsedSec", event.elapsedSec)
+                    result.put("threads", event.threads)
+                    result.put("provider", event.provider)
                     call.resolve(result)
                 }
 

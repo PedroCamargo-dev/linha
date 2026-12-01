@@ -31,6 +31,10 @@ export interface SessionMeta {
   elapsedSec?: number
   stems?: Record<Stem, string>
   peaks?: string
+  /** Threads intra-op usadas na separação (Task 17). */
+  threads?: number
+  /** Cadeia de EPs aceita, ex.: `NNAPI,XNNPACK,CPU` (Task 17). */
+  provider?: string
 }
 
 /** Estado gravado pelo nativo em `native-state.json` (Task 9). */

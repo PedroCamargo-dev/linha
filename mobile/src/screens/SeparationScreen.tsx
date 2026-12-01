@@ -274,6 +274,8 @@ export default function SeparationScreen({
         elapsedSec: result.elapsedSec,
         stems: result.stems,
         peaks: sessionPath(meta.id, 'peaks.json'),
+        threads: result.threads,
+        provider: result.provider,
       })
       // Abre pelo id: reconcilia e aplica os caminhos canônicos (Task 11).
       const fresh = await openSession(meta.id)

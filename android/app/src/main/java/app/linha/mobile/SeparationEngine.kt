@@ -14,10 +14,12 @@ import kotlin.math.min
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Resultado de uma separação: os seis WAVs na ordem do modelo e o tempo total. */
+/** Resultado de uma separação: os seis WAVs, o tempo, as threads e os EPs. */
 data class SeparateResult(
     val stems: List<File>,
     val elapsedSec: Double,
+    val threads: Int,
+    val provider: String,
 )
 
 /**
@@ -79,6 +81,8 @@ class SeparationEngine(
         var reader: PcmMixReader? = null
         val writers = LinkedHashMap<Int, WavWriter>()
         val peaks = Array(SeparatorCore.STEM_COUNT) { PeaksAccumulator(PEAKS_BUCKET_FRAMES) }
+        var usedThreads = threads
+        var usedProvider = "CPU"
         var completed = false
 
         try {
@@ -94,6 +98,8 @@ class SeparationEngine(
             progress(STAGE_MODEL, 0, 0)
             val created = inferFactory(modelFile, threads)
             infer = created
+            usedThreads = created.threads.takeIf { it > 0 } ?: threads
+            usedProvider = created.provider
             progress(STAGE_MODEL, 1, 1)
 
             val mixReader = PcmMixReader(mixFile, totalFrames)
@@ -151,7 +157,7 @@ class SeparationEngine(
 
         val stems = STEM_NAMES.map { File(stemsDir, "$it.wav") }
         val elapsedSec = (System.nanoTime() - started) / 1_000_000_000.0
-        return SeparateResult(stems, elapsedSec)
+        return SeparateResult(stems, elapsedSec, usedThreads, usedProvider)
     }
 
     /** Áudio importado da sessão (`source.<ext>`, nunca um `.part`). */

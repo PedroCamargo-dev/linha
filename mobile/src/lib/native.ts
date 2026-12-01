@@ -76,6 +76,10 @@ export interface SeparateResult {
   /** Um caminho por stem, ex.: `sessions/<id>/stems/vocals.wav`. */
   stems: Record<Stem, string>
   elapsedSec: number
+  /** Threads intra-op efetivas da sessão ONNX. */
+  threads: number
+  /** Cadeia de execution providers aceita (ex.: `NNAPI,XNNPACK,CPU`). */
+  provider: string
 }
 
 /** Estado nativo da sessão (`native-state.json`) + execução viva. */
@@ -110,7 +114,7 @@ export interface RenderMixResult {
 export interface SeparateOptions {
   /** Id da sessão já importada; vira `sessions/<id>`. */
   sessionId: string
-  /** Threads intra-op do ONNX (padrão nativo: 4). */
+  /** Threads intra-op do ONNX (padrão nativo: núcleos limitados a 6). */
   threads?: number
 }
 

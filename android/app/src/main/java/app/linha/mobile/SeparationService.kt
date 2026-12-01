@@ -152,7 +152,15 @@ class SeparationService : Service() {
                 stems[SeparationEngine.STEM_NAMES[index]] = relativePath(file)
             }
             writeState(dir, "done")
-            SeparationBus.publish(SeparationEvent.Done(sessionId, stems, result.elapsedSec))
+            SeparationBus.publish(
+                SeparationEvent.Done(
+                    sessionId,
+                    stems,
+                    result.elapsedSec,
+                    result.threads,
+                    result.provider,
+                ),
+            )
             updateNotification("Separação concluída", null, false)
         } catch (_: CancellationException) {
             writeState(dir, "error", CANCELLED_MESSAGE)

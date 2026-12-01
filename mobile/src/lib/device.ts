@@ -29,6 +29,25 @@ const STRIDE_SAMPLES = 257_985
 /** Classificação do aparelho para o portão de memória. */
 export type DeviceClass = 'ok' | 'warn' | 'blocked'
 
+/** Teto de threads do ONNX (espelha `OnnxInfer.MAX_THREADS` no Kotlin). */
+export const MAX_ONNX_THREADS = 6
+
+/**
+ * EPs do ONNX configurados por padrão. NNAPI e XNNPACK ficam desligados:
+ * no AVD o NNAPI cai no driver de referência (≈4x mais lento) e o XNNPACK
+ * estoura a memória de 6 GB (ver `docs/apk-validation.md`).
+ */
+export const ONNX_PROVIDER_LABEL = 'CPU'
+
+/**
+ * Threads intra-op do ONNX para [cores] núcleos: `cores` limitado a 1..6,
+ * porque acima de 6 os little cores atrapalham. Pura.
+ */
+export function onnxThreads(cores: number): number {
+  if (!Number.isFinite(cores) || cores < 1) return 1
+  return Math.min(Math.max(Math.floor(cores), 1), MAX_ONNX_THREADS)
+}
+
 /**
  * Classifica o aparelho pela RAM total em bytes.
  * `< 3,5 GiB` → `blocked`; `< 5,0 GiB` → `warn`; caso contrário → `ok`. Pura.

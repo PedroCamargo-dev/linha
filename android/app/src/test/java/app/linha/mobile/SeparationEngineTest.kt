@@ -208,6 +208,27 @@ class SeparationEngineTest {
     }
 
     @Test
+    fun resultCarriesThreadsAndProviderFromInfer() {
+        val tagged = object : Infer {
+            override val threads = 3
+            override val provider = "XNNPACK,CPU"
+
+            override fun infer(mixPlanar: FloatArray): Array<FloatArray> =
+                Array(SeparatorCore.STEM_COUNT) { mixPlanar.copyOf() }
+
+            override fun close() = Unit
+        }
+
+        val result = engine(
+            decoder = constantDecoder(rate = 44_100, channels = 2, frames = 44_100),
+            inferFactory = { _, _ -> tagged },
+        ).run()
+
+        assertEquals(3, result.threads)
+        assertEquals("XNNPACK,CPU", result.provider)
+    }
+
+    @Test
     fun recoverInterruptedRewritesOnlyOrphanRunningStates() {
         val sessionsDir = temporary.newFolder("sessions")
         val stale = File(sessionsDir, "sessao-antiga").apply { mkdirs() }

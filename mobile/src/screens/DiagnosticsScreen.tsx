@@ -12,6 +12,8 @@ import {
   chunkCount,
   classifyDevice,
   formatBytes,
+  onnxThreads,
+  ONNX_PROVIDER_LABEL,
   secondsPerChunk,
   type DeviceClass,
 } from '../lib/device'
@@ -31,6 +33,8 @@ export interface DiagnosticsScreenProps {
 interface LastSeparation {
   durationSec: number
   elapsedSec: number
+  threads?: number
+  provider?: string
 }
 
 /** Rótulo da política de memória para o aparelho. */
@@ -74,7 +78,12 @@ export default function DiagnosticsScreen({ onBack }: DiagnosticsScreenProps) {
         )
         setLast(
           done && typeof done.elapsedSec === 'number'
-            ? { durationSec: done.durationSec, elapsedSec: done.elapsedSec }
+            ? {
+                durationSec: done.durationSec,
+                elapsedSec: done.elapsedSec,
+                threads: done.threads,
+                provider: done.provider,
+              }
             : null,
         )
       }
@@ -113,6 +122,14 @@ export default function DiagnosticsScreen({ onBack }: DiagnosticsScreenProps) {
               <dt>Política</dt>
               <dd>{deviceClass ? POLICY_LABEL[deviceClass] : '—'}</dd>
             </div>
+            <div>
+              <dt>ONNX</dt>
+              <dd className="mono">
+                {device
+                  ? `${onnxThreads(device.cores)} threads · ${ONNX_PROVIDER_LABEL}`
+                  : '—'}
+              </dd>
+            </div>
           </dl>
         </div>
 
@@ -150,6 +167,14 @@ export default function DiagnosticsScreen({ onBack }: DiagnosticsScreenProps) {
                 <dt>Segundos por trecho</dt>
                 <dd className="mono">
                   {formatSeconds(secondsPerChunk(last.elapsedSec, last.durationSec))}
+                </dd>
+              </div>
+              <div>
+                <dt>Threads · provider</dt>
+                <dd className="mono">
+                  {last.threads !== undefined || last.provider
+                    ? `${last.threads ?? '—'} threads · ${last.provider ?? '—'}`
+                    : '—'}
                 </dd>
               </div>
             </dl>

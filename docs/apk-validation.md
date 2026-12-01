@@ -224,11 +224,83 @@ a 4.080.160 KB; a sessão simulada também foi removida. A regra de cálculo
 
 Referência Python no host: 12,4 s para o mesmo clipe (RTF 1,24).
 
+## Desempenho: threads e execution providers
+
+Configuração implementada em `OnnxInfer` (Task 17):
+
+- **Threads**: `Runtime.availableProcessors()` limitado a **1..6** (o AVD tem 4
+  núcleos, então mediu 4; um aparelho de 8 núcleos usa 6, sem os little cores).
+  `setIntraOpNumThreads(threads)`, `setInterOpNumThreads(1)`,
+  `ALL_OPT`, `ExecutionMode.SEQUENTIAL`, `setMemoryPatternOptimization(true)`
+  e `setCPUArenaAllocator(true)`.
+- **EPs**: o código registra `addNnapi()` (NPU/GPU) e `addXnnpack(...)` (CPU)
+  antes do CPU, mas ambos ficam **desligados por padrão** (`ENABLE_NNAPI` e
+  `ENABLE_XNNPACK` em `OnnxInfer`), porque as medições abaixo regrediram. Se
+  qualquer EP falhar na criação, a sessão é recriada só com CPU — nunca há
+  falha dura.
+- `provider` e `threads` viajam do `OnnxInfer` até `session.json` e aparecem em
+  Diagnóstico (`threads · provider`) junto com o padrão da tela (`ONNX`).
+
+### Medição (clipe real de 60 s, 44,1 kHz estéreo)
+
+Fonte `bench-60s.wav` (corte de 60 s de `dreams.wav`, PCM16 44,1 kHz),
+importada para `sessions/bench60a1-…`, separada pela UI real (Home → sessão),
+`elapsedSec` lido de `session.json`. 11 trechos (`chunkCount(60) = 11`).
+
+| Configuração | `elapsedSec` | s por trecho | s por segundo de áudio | `provider` | Resultado |
+|---|---:|---:|---:|---|---|
+| **CPU (final)** | **65,27 s** | **5,93** (≈4,8 só inferência) | **1,09** | `CPU` | ok, 6 stems |
+| NNAPI + XNNPACK + CPU | 487,67 s | 44,3 | 8,13 | `NNAPI,XNNPACK,CPU` | ok, mas **7,4x mais lento** |
+| XNNPACK + CPU | — | — | — | `XNNPACK,CPU` (tentativa) | **OOM**: `lmkd` matou o processo |
+| CPU, antes (Task 12/15) | 22,7 s (10 s) | ~11,4 | 2,27 | `CPU` | baseline |
+
+Comparação direta com o baseline: **1,09 s por segundo de áudio contra 2,27**
+(~2,1x mais rápido), e ~4,8 s por trecho contra ~11,4 s. O `elapsedSec` inclui
+a carga do modelo (~12,5 s no AVD), o que pesa mais nos clipes curtos: o golden
+de 10 s fechou em 22,8 s (24,0 s em outra execução) com ~11 s de inferência.
+
+### NNAPI: serviu nós, mas com o driver de referência
+
+O logcat do AVD mostra `ExecutionPlan::SimpleBody::finish: compilation
+finished successfully on nnapi-reference` e o aviso do ORT de que alguns nós
+(shape) ficam no CPU. Ou seja, **o NNAPI participou da partição do grafo**, mas
+no emulador x86_64 ele usa o driver **`nnapi-reference`** (CPU), sem NPU/GPU
+real — daí o tempo 7,4x pior. No aparelho físico com acelerador de verdade o
+resultado pode ser outro; por isso os EPs ficaram atrás de flags e a medição
+real segue pendente.
+
+### XNNPACK: estoura a memória no AVD de 6 GB
+
+Com `addXnnpack(mapOf("intra_op_num_threads" to "4", "allow_spinning" to "0"))`
+a sessão sobe a **RSS ≈ 4,8 GiB** (contra ~3 GiB do CPU) e o `lmkd` encerra
+`app.linha.mobile` antes do segundo trecho, tanto no clipe de 10 s quanto no de
+60 s, mesmo após reiniciar o AVD. Não é lentidão: é OOM, então o XNNPACK não
+pode ser o padrão no piso de 6 GB. Ficou desligado; reativar é trocar
+`ENABLE_XNNPACK` para `true` depois de medir em aparelho com mais RAM.
+
+### Portão de qualidade (golden 10 s)
+
+Com a configuração final (CPU, 4 threads) os stems continuam idênticos à
+referência Python dentro de 1 LSB:
+
+| stem | max_abs_diff | duração app | duração ref | resultado |
+|---|---:|---:|---:|---|
+| drums | 0,000061035 | 10,000000 | 10,000000 | PASS |
+| bass | 0,000061035 | 10,000000 | 10,000000 | PASS |
+| other | 0,000061035 | 10,000000 | 10,000000 | PASS |
+| vocals | 0,000061035 | 10,000000 | 10,000000 | PASS |
+| guitar | 0,000061035 | 10,000000 | 10,000000 | PASS |
+| piano | 0,000061035 | 10,000000 | 10,000000 | PASS |
+
+Tolerância de **1e-2**: o maior desvio é **6,1e-5**, igual ao da validação
+anterior. Nenhum ajuste de qualidade foi necessário (o NNAPI, que usa fp16,
+não está no caminho padrão).
+
 ## APK
 
 - Caminho: `release/linha-0.3.0-debug.apk` (gerado por `npm run apk`)
-- Tamanho: **138.871.991 bytes (132.4 MiB)**
-- SHA-256: `86e55bd3bce96d53f79ead942add66a8785fa3a053dc8cc34cdf4e664736fe8b`
+- Tamanho: **139.861.450 bytes (133,4 MiB)**
+- SHA-256: `e908100edb85851e96d828b33c45e22843f723f12a8d14d9ce6d995c6ac8da6f`
 - Instalação: `adb install -r release/linha-0.3.0-debug.apk` → **Success**
 
 ## Checklist de aparelho físico — PENDENTE
@@ -239,6 +311,7 @@ APK acima, e preencher sem estimar:
 | Teste | Alvo | Resultado |
 |---|---|---|
 | MP3 estéreo 48 kHz de 3 min | ≤ 5 min de separação | **PENDENTE** |
+| Mesma música com o novo `ONNX` | registrar `threads` e `provider` reais | **PENDENTE** |
 | Arquivo mono | separa e toca os 6 stems | **PENDENTE** |
 | Pico de RAM durante a separação | registrar (`dumpsys meminfo`); 6 GB recomendado | **PENDENTE** |
 | Temperatura da bateria | registrar antes/depois (`dumpsys battery`) | **PENDENTE** |
@@ -260,3 +333,7 @@ APK acima, e preencher sem estimar:
   fixture instrumentado.
 - O emulador não mede bateria, temperatura nem tela apagada de forma
   representativa; por isso o checklist real fica pendente.
+- A medição de desempenho acima é do **AVD x86_64**, com CPU emulada e sem
+  NPU/GPU: os 1,09 s por segundo de áudio não valem como previsão para o
+  aparelho do usuário. A medição no aparelho físico (com `threads` e
+  `provider` do Diagnóstico) ainda é do usuário.
