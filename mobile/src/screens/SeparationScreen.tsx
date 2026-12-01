@@ -8,7 +8,9 @@
 // `done`/`error` no fim e restauramos `imported` quando o cancelamento chega
 // antes do serviço assumir a sessão.
 
+import { Download, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import Icon from '../components/Icon'
 import ProgressBar from '../components/ProgressBar'
 import ScreenHeader from '../components/ScreenHeader'
 import { classifyDevice, deviceGb } from '../lib/device'
@@ -549,7 +551,7 @@ export default function SeparationScreen({
           onClick={() => void remove()}
           disabled={deleting}
         >
-          {deleting ? 'Apagando…' : 'Apagar'}
+          {deleting ? 'Apagando…' : <><Icon icon={Trash2} />Apagar</>}
         </button>
       </div>
     </div>
@@ -584,6 +586,7 @@ export default function SeparationScreen({
                     Voltar
                   </button>
                   <button type="button" className="btn btn-primary" onClick={retry}>
+                    <Icon icon={RotateCcw} />
                     Tentar de novo
                   </button>
                 </div>
@@ -599,6 +602,7 @@ export default function SeparationScreen({
                     Voltar
                   </button>
                   <button type="button" className="btn btn-primary" onClick={onOpenModel}>
+                    <Icon icon={Download} />
                     Baixar modelo
                   </button>
                 </div>
@@ -607,7 +611,10 @@ export default function SeparationScreen({
 
             {gate === 'warn' ? (
               <div className="separation-policy" role="group" aria-label="Aviso de memória">
-                <p className="separation-policy-title">Memória limitada</p>
+                <p className="separation-policy-title">
+                  <Icon icon={ShieldAlert} />
+                  Memória limitada
+                </p>
                 <p className="home-message">
                   Este aparelho tem {deviceGbValue} GB; a separação pode falhar por
                   memória. Continuar?
@@ -629,7 +636,10 @@ export default function SeparationScreen({
 
             {gate === 'blocked' ? (
               <div className="separation-policy" role="alert">
-                <p className="separation-policy-title">Separação indisponível</p>
+                <p className="separation-policy-title">
+                  <Icon icon={ShieldAlert} />
+                  Separação indisponível
+                </p>
                 <p className="home-message">
                   Este aparelho tem {deviceGbValue} GB de RAM. A separação precisa de
                   3,5 GB ou mais para rodar com segurança. Você ainda pode importar e
@@ -645,6 +655,7 @@ export default function SeparationScreen({
                     onClick={() => setConfirmingDelete(true)}
                     disabled={deleting}
                   >
+                    <Icon icon={Trash2} />
                     Apagar
                   </button>
                 </div>
@@ -667,6 +678,7 @@ export default function SeparationScreen({
                     onClick={retry}
                     disabled={deleting}
                   >
+                    <Icon icon={RotateCcw} />
                     Tentar de novo
                   </button>
                 </div>
@@ -720,6 +732,7 @@ export default function SeparationScreen({
                     onClick={retry}
                     disabled={deleting}
                   >
+                    <Icon icon={RotateCcw} />
                     Tentar de novo
                   </button>
                   <button
@@ -728,6 +741,7 @@ export default function SeparationScreen({
                     onClick={() => setConfirmingDelete(true)}
                     disabled={deleting}
                   >
+                    <Icon icon={Trash2} />
                     Apagar
                   </button>
                 </div>

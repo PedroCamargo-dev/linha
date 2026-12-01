@@ -1,7 +1,9 @@
 // Linha de sessão: apresentacional, sem depender de `sessions.ts`.
 // Nome, duração, data e status; menu local com Abrir/Apagar (alvos >= 44px).
 
+import { FolderOpen, MoreHorizontal, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import Icon from './Icon'
 
 export interface SessionRowProps {
   sessionId: string
@@ -83,13 +85,14 @@ export default function SessionRow({
           aria-expanded={menuOpen}
           aria-label={`Ações de ${name}`}
         >
-          <span aria-hidden="true">⋯</span>
+          <Icon icon={MoreHorizontal} />
         </button>
       </div>
 
       {menuOpen ? (
         <div className="session-actions">
           <button type="button" className="btn session-action" onClick={open}>
+            <Icon icon={actionLabel === 'Tentar de novo' ? RotateCcw : FolderOpen} />
             {actionLabel}
           </button>
           <button
@@ -98,6 +101,7 @@ export default function SessionRow({
             onClick={remove}
             disabled={deleteDisabled}
           >
+            <Icon icon={Trash2} />
             Apagar
           </button>
         </div>

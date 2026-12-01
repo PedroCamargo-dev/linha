@@ -1,5 +1,8 @@
 // Cabeçalho de tela: wordmark/título + ação de voltar opcional. 1px rule embaixo, alvo >= 44px.
 
+import { ArrowLeft } from 'lucide-react'
+import Icon from './Icon'
+
 export interface ScreenHeaderProps {
   title: string
   /** Ação de voltar; sem `onBack`, renderiza só o título (ex.: Home). */
@@ -13,7 +16,7 @@ export default function ScreenHeader({ title, onBack, backLabel = 'Voltar' }: Sc
     <header className="screen-header">
       {onBack ? (
         <button type="button" className="screen-header-back" onClick={onBack} aria-label={backLabel}>
-          <span aria-hidden="true">←</span>
+          <Icon icon={ArrowLeft} size={20} />
         </button>
       ) : (
         <span className="screen-header-spacer" aria-hidden="true" />

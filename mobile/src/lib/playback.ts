@@ -29,3 +29,37 @@ export function formatClock(seconds: number): string {
   const rest = total % 60
   return `${minutes}:${rest.toString().padStart(2, '0')}`
 }
+
+/**
+ * Passos "redondos" (em segundos) aceitos na régua da timeline. O primeiro que
+ * couber em 4–6 marcas define o espaçamento.
+ */
+export const RULER_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300] as const
+
+/** Arredonda para 3 casas (evita `2.999999` no rótulo da régua). */
+function roundTick(value: number): number {
+  return Math.round(value * 1000) / 1000
+}
+
+/**
+ * Marcas da régua para `duration` segundos: passo 1/2/5/10/15/30/60/120/300
+ * que gera 3–5 intervalos (4–6 marcas), sempre com `0` e a duração. Pura.
+ */
+export function rulerTicks(duration: number): number[] {
+  const total = Number.isFinite(duration) && duration > 0 ? duration : 0
+  if (total === 0) return [0]
+  // Material muito curto não comporta 4 marcas com passo inteiro.
+  if (total < 4) return [0, roundTick(total)]
+
+  const step =
+    RULER_STEPS.find((candidate) => total / candidate >= 3 && total / candidate <= 5) ??
+    RULER_STEPS[0]
+
+  const ticks: number[] = []
+  for (let time = 0; time < total - 1e-9; time += step) {
+    ticks.push(roundTick(time))
+  }
+  ticks.push(roundTick(total))
+  return ticks
+}
+

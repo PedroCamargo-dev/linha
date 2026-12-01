@@ -7,15 +7,14 @@
 // o playhead na hora e pede o seek de forma espaçada; soltar confirma. O slider
 // do TransportBar continua sendo a alternativa por teclado.
 
+import { Share2 } from 'lucide-react'
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { StemState } from '../lib/mix'
-import { formatClock } from '../lib/playback'
+import { formatClock, rulerTicks } from '../lib/playback'
 import type { SessionPeaks } from '../lib/sessions'
 import { isStem, STEM_COLOR, STEM_LABEL, STEM_UI_ORDER, type Stem } from '../lib/stems'
+import Icon from './Icon'
 import TimelineLane from './TimelineLane'
-
-/** Frações da régua (5 marcas). */
-const RULER_MARKS = [0, 0.25, 0.5, 0.75, 1] as const
 
 /** Intervalo mínimo entre seeks durante o arrasto, em ms. */
 const SEEK_THROTTLE_MS = 90
@@ -64,10 +63,23 @@ function formatGain(volume: number): string {
   return `${db > 0 ? '+' : '−'}${Math.abs(db).toFixed(1)}`
 }
 
+/** Rótulo do inspetor: `0,0 dB` / `−6,0 dB` / `−∞` (pt-BR). */
+function formatGainLabel(volume: number): string {
+  const gain = formatGain(volume)
+  if (gain === '−∞') return gain
+  return `${gain.replace('.', ',')} dB`
+}
+
 /** Pan curto do desktop: `C`, `L50`, `R100`. */
 function formatPan(pan: number): string {
   if (!Number.isFinite(pan) || Math.abs(pan) < 0.02) return 'C'
   return `${pan < 0 ? 'L' : 'R'}${Math.round(Math.abs(pan) * 100)}`
+}
+
+/** Pan do inspetor com espaço: `C`, `L 50`, `R 100`. */
+function formatPanLabel(pan: number): string {
+  const short = formatPan(pan)
+  return short === 'C' ? short : `${short[0]} ${short.slice(1)}`
 }
 
 /** Converte o RMS do analyser em 0..1 para a barra do medidor. */
@@ -92,6 +104,7 @@ export default function Timeline({
   const [preview, setPreview] = useState<number | null>(null)
 
   const duration = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0
+  const ruler = rulerTicks(duration)
   const shown = preview ?? (Number.isFinite(currentTime) && currentTime > 0 ? currentTime : 0)
   const fraction = duration > 0 ? Math.min(1, Math.max(0, shown / duration)) : 0
   const anySolo = STEM_UI_ORDER.some((stem) => states[stem].solo)
@@ -181,15 +194,21 @@ export default function Timeline({
       <div className="timeline-ruler" aria-hidden="true">
         <span className="timeline-ruler-pad" />
         <div className="timeline-ruler-scale">
-          {RULER_MARKS.map((mark) => (
-            <span
-              key={mark}
-              className={`timeline-tick${mark === 0 ? ' first' : ''}${mark === 1 ? ' last' : ''}`}
-              style={{ left: `${mark * 100}%` }}
-            >
-              {formatClock(duration * mark)}
-            </span>
-          ))}
+          <div className="timeline-ruler-inner">
+            {ruler.map((tick, index) => {
+              const last = index === ruler.length - 1
+              const fraction = duration > 0 ? tick / duration : 0
+              return (
+                <span
+                  key={tick}
+                  className={`timeline-tick${index === 0 ? ' first' : ''}${last ? ' last' : ''}`}
+                  style={{ left: `${fraction * 100}%` }}
+                >
+                  {formatClock(tick)}
+                </span>
+              )
+            })}
+          </div>
         </div>
       </div>
 
@@ -267,7 +286,7 @@ export function LaneInspector({
           aria-label={`Volume de ${label}`}
           aria-valuetext={`${formatGain(state.volume)} decibéis`}
         />
-        <span className="lane-inspector-value mono">{formatGain(state.volume)}</span>
+        <span className="lane-inspector-value mono">{formatGainLabel(state.volume)}</span>
       </label>
 
       <label className="lane-inspector-row">
@@ -283,7 +302,7 @@ export function LaneInspector({
           aria-label={`Panorama de ${label}`}
           aria-valuetext={formatPan(state.pan)}
         />
-        <span className="lane-inspector-value mono">{formatPan(state.pan)}</span>
+        <span className="lane-inspector-value mono">{formatPanLabel(state.pan)}</span>
       </label>
 
       <div className="lane-inspector-level">
@@ -306,6 +325,7 @@ export function LaneInspector({
         onClick={onShare}
         disabled={disabled || sharing}
       >
+        <Icon icon={Share2} />
         {sharing ? 'Preparando…' : 'Compartilhar stem'}
       </button>
     </section>

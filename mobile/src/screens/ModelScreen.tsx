@@ -1,7 +1,9 @@
 // Tela do modelo: instala/retoma/apaga o htdemucs 6s fp16 (~136 MB).
 // Progresso em MB, cancelamento com `.part` preservado e confirmação de remoção.
 
+import { CheckCircle2, Download, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import Icon from '../components/Icon'
 import ScreenHeader from '../components/ScreenHeader'
 import { MODEL, formatMB } from '../lib/model'
 import {
@@ -115,7 +117,14 @@ export default function ModelScreen({ onBack, onChanged }: ModelScreenProps) {
         <h2 className="model-title">htdemucs 6s · fp16</h2>
 
         <p className="model-status" role="status">
-          {present ? 'Modelo pronto' : 'Modelo ainda não baixado'}
+          {present ? (
+            <>
+              <Icon icon={CheckCircle2} />
+              Modelo pronto
+            </>
+          ) : (
+            'Modelo ainda não baixado'
+          )}
         </p>
 
         <dl className="model-meta">
@@ -154,6 +163,7 @@ export default function ModelScreen({ onBack, onChanged }: ModelScreenProps) {
               onClick={() => void cancel()}
               disabled={cancelling}
             >
+              <Icon icon={X} />
               {cancelling ? 'Cancelando…' : 'Cancelar'}
             </button>
           </div>
@@ -166,6 +176,7 @@ export default function ModelScreen({ onBack, onChanged }: ModelScreenProps) {
             onClick={() => void download()}
             disabled={busy || !loaded}
           >
+            <Icon icon={Download} />
             Baixar modelo
           </button>
         ) : null}
@@ -179,12 +190,14 @@ export default function ModelScreen({ onBack, onChanged }: ModelScreenProps) {
                   Manter
                 </button>
                 <button type="button" className="btn btn-primary" onClick={() => void remove()}>
+                  <Icon icon={Trash2} />
                   Apagar
                 </button>
               </div>
             </div>
           ) : (
             <button type="button" className="btn" onClick={() => setConfirming(true)}>
+              <Icon icon={Trash2} />
               Apagar modelo
             </button>
           )

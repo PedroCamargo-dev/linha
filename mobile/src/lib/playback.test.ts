@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { DRIFT_THRESHOLD_SEC, needsDriftCorrection } from './playback'
+import {
+  DRIFT_THRESHOLD_SEC,
+  formatClock,
+  needsDriftCorrection,
+  rulerTicks,
+} from './playback'
 
 // Só a regra pura de correção de deriva é testável no Node; o resto do player
 // (elementos de mídia, Web Audio) é verificado no emulador.
@@ -28,5 +33,38 @@ describe('needsDriftCorrection', () => {
 
   it('uses a 30 ms default threshold', () => {
     expect(DRIFT_THRESHOLD_SEC).toBe(0.03)
+  })
+})
+
+describe('rulerTicks', () => {
+  it('puts six even marks on a 10 s clip', () => {
+    expect(rulerTicks(10)).toEqual([0, 2, 4, 6, 8, 10])
+  })
+
+  it('puts five marks on a 60 s clip', () => {
+    expect(rulerTicks(60)).toEqual([0, 15, 30, 45, 60])
+  })
+
+  it('keeps 4–6 marks across common durations', () => {
+    for (const duration of [4, 7, 30, 45, 120, 300]) {
+      const ticks = rulerTicks(duration)
+      expect(ticks.length).toBeGreaterThanOrEqual(4)
+      expect(ticks.length).toBeLessThanOrEqual(6)
+      expect(ticks[0]).toBe(0)
+      expect(ticks[ticks.length - 1]).toBe(duration)
+    }
+  })
+
+  it('normalizes missing duration to a single 0 mark', () => {
+    expect(rulerTicks(0)).toEqual([0])
+    expect(rulerTicks(Number.NaN)).toEqual([0])
+  })
+})
+
+describe('formatClock', () => {
+  it('renders m:ss with tabular seconds', () => {
+    expect(formatClock(6.9)).toBe('0:06')
+    expect(formatClock(75)).toBe('1:15')
+    expect(formatClock(0)).toBe('0:00')
   })
 })

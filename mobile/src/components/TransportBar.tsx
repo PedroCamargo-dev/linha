@@ -5,7 +5,9 @@
 // seek por passo reposicionaria os seis stems dezenas de vezes.
 // Tokens apenas, 1px de borda, raio <= 2px, sem glow; alvos >= 44px.
 
+import { Pause, Play } from 'lucide-react'
 import { useState } from 'react'
+import Icon from './Icon'
 import { formatClock } from '../lib/playback'
 
 export interface TransportBarProps {
@@ -53,6 +55,7 @@ export default function TransportBar({
         onClick={onPlayPause}
         aria-pressed={playing}
       >
+        <Icon icon={playing ? Pause : Play} />
         {playing ? 'Pausar' : 'Tocar'}
       </button>
 

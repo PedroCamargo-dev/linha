@@ -96,12 +96,26 @@ body {
   background: var(--line);
 }
 
+/* Ícones dos controles: mesmo traço/centralização em todos os alvos. */
+.screen-header-back svg,
+.session-menu svg,
+.session-action svg,
+.transport-toggle svg {
+  display: block;
+  flex: 0 0 auto;
+  color: currentColor;
+}
+
 /* ---------- botões ---------- */
 
 .btn {
   box-sizing: border-box;
   min-height: 44px;
   min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   padding: 0 16px;
   border: 1px solid var(--line-2);
   border-radius: 1px;
@@ -111,6 +125,10 @@ body {
   font-weight: 600;
   letter-spacing: 0.01em;
   cursor: pointer;
+}
+
+.btn svg {
+  flex: 0 0 auto;
 }
 
 .btn:active {
@@ -355,6 +373,18 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* UUID do Mixer: uma linha só; corta com reticências em vez de quebrar. */
+.mixer-id {
+  margin: 0;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--chalk-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .separation-progress {
   display: flex;
   flex-direction: column;
@@ -418,10 +448,17 @@ body {
 
 .separation-policy-title {
   margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--chalk);
+}
+
+.separation-policy-title svg {
+  flex: 0 0 auto;
 }
 
 .separation-actions {
@@ -613,6 +650,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   padding: 0 8px;
   border: 0;
   border-right: 1px solid var(--line);
@@ -634,6 +672,19 @@ body {
 }
 
 /* ---------- modelo ---------- */
+
+.model-status {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--chalk-2);
+}
+
+.model-status svg {
+  flex: 0 0 auto;
+}
 
 .model-title {
   margin: 0;
@@ -754,7 +805,7 @@ body {
 .mixer-body {
   gap: 16px;
   /* Espaço para o transporte fixo não cobrir o último card. */
-  padding-bottom: calc(160px + env(safe-area-inset-bottom));
+  padding-bottom: calc(184px + env(safe-area-inset-bottom));
 }
 
 /* Nome da música + compartilhamento do mix, na faixa do cabeçalho. */
@@ -902,6 +953,14 @@ input.transport-seek:focus-visible {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* Mesmo inset de 4px da `.timeline-lane-wave`, para as marcas caírem sobre
+   o início/fim da forma de onda. */
+.timeline-ruler-inner {
+  position: relative;
+  height: 100%;
+  margin: 0 4px;
 }
 
 .timeline-tick {
@@ -1126,11 +1185,12 @@ input.transport-seek:focus-visible {
 
 .lane-inspector-value {
   flex: 0 0 auto;
-  width: 38px;
+  width: 56px;
   text-align: right;
   font-size: 11px;
   line-height: 1;
   color: var(--chalk-3);
+  white-space: nowrap;
 }
 
 input.lane-slider {

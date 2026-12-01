@@ -6,7 +6,9 @@
 // altera volume/pan/mute/solo no player na hora e o inspetor guarda o mesmo
 // estado para o `shareMix`. O transporte fica fixo no rodapé.
 
+import { Share2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import Icon from '../components/Icon'
 import ScreenHeader from '../components/ScreenHeader'
 import Timeline, { LaneInspector } from '../components/Timeline'
 import TransportBar from '../components/TransportBar'
@@ -231,7 +233,7 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
             <div className="mixer-heading">
               <div className="mixer-heading-text">
                 <p className="mixer-song">{session.name}</p>
-                <p className="separation-id mono">{session.id}</p>
+                <p className="mixer-id mono">{session.id}</p>
               </div>
               <button
                 type="button"
@@ -239,6 +241,7 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
                 onClick={() => void shareTheMix()}
                 disabled={phase !== 'ready' || sharingAny}
               >
+                <Icon icon={Share2} />
                 {sharingMix ? 'Preparando…' : 'Compartilhar mix'}
               </button>
             </div>

@@ -13,6 +13,13 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Barras do sistema no verde do quadro, com ícones claros. Sem
+             isso o tema DayNight usa a janela clara e sobra uma faixa branca. -->
+        <item name="android:windowBackground">#1b241e</item>
+        <item name="android:statusBarColor">#1b241e</item>
+        <item name="android:navigationBarColor">#1b241e</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 
 
@@ -22,5 +29,9 @@
         <item name="windowSplashScreenBackground">#1b241e</item>
         <item name="android:windowBackground">@drawable/splash</item>
         <item name="android:background">@drawable/splash</item>
+        <item name="android:statusBarColor">#1b241e</item>
+        <item name="android:navigationBarColor">#1b241e</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

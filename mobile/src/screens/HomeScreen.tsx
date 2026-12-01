@@ -4,7 +4,9 @@
 // confirmação de exclusão e rodapé Modelo/Diagnóstico/Sobre.
 // O fluxo de importação (escolher → copiar → gravar sessão → navegar) mora aqui.
 
+import { Activity, Cpu, Download, Info, Music2, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import Icon from '../components/Icon'
 import ScreenHeader from '../components/ScreenHeader'
 import SessionRow from '../components/SessionRow'
 import { classifyDevice, deviceNotice } from '../lib/device'
@@ -244,6 +246,7 @@ export default function HomeScreen({
         <div className="home-actions">
           {!modelReady ? (
             <button type="button" className="btn btn-primary" onClick={onOpenModel}>
+              <Icon icon={Download} />
               Baixar modelo (136 MB)
             </button>
           ) : null}
@@ -255,6 +258,7 @@ export default function HomeScreen({
             disabled={importing}
             aria-busy={importing}
           >
+            <Icon icon={Music2} />
             {importing ? 'Importando…' : 'Escolher música'}
           </button>
           {!modelReady ? (
@@ -332,7 +336,7 @@ export default function HomeScreen({
                 onClick={() => void confirmDelete()}
                 disabled={deletingId !== null}
               >
-                {deletingId ? 'Apagando…' : 'Apagar'}
+                {deletingId ? 'Apagando…' : <><Icon icon={Trash2} />Apagar</>}
               </button>
             </div>
           </div>
@@ -341,12 +345,15 @@ export default function HomeScreen({
 
       <nav className="home-footer" aria-label="Navegação">
         <button type="button" className="footer-link" onClick={onOpenModel}>
+          <Icon icon={Cpu} />
           Modelo
         </button>
         <button type="button" className="footer-link" onClick={onOpenDiagnostics}>
+          <Icon icon={Activity} />
           Diagnóstico
         </button>
         <button type="button" className="footer-link" onClick={onOpenAbout}>
+          <Icon icon={Info} />
           Sobre
         </button>
       </nav>
