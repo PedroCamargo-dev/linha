@@ -2,15 +2,16 @@
 //
 // Ao entrar, relê a sessão (`openSession`) para garantir os caminhos canônicos,
 // resolve cada stem para um caminho absoluto e entrega tudo ao `StemPlayer`.
-// A timeline compartilha uma escala de tempo entre as seis lanes; cada lane
-// altera volume/pan/mute/solo no player na hora e o inspetor guarda o mesmo
-// estado para o `shareMix`. O transporte fica fixo no rodapé.
+// A faixa de canais (nome, M/S, volume, pan e nível) fica à esquerda da
+// timeline, que compartilha uma escala de tempo entre as seis lanes. O
+// transporte fica fixo no rodapé e o botão Exportar abre a sheet de compartilhar.
 
-import { Share2 } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import ChannelStrip from '../components/ChannelStrip'
+import ExportSheet from '../components/ExportSheet'
 import Icon from '../components/Icon'
-import ScreenHeader from '../components/ScreenHeader'
-import Timeline, { LaneInspector } from '../components/Timeline'
+import Timeline from '../components/Timeline'
 import TransportBar from '../components/TransportBar'
 import type { StemState } from '../lib/mix'
 import { StemPlayer, type StemPaths } from '../lib/player'
@@ -74,11 +75,13 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
   const [states, setStates] = useState<StemStates>(defaultStates)
   const [levels, setLevels] = useState<StemLevels>(silentLevels)
   const [peaks, setPeaks] = useState<SessionPeaks>(emptyPeaks)
-  const [selected, setSelected] = useState<Stem>('vocals')
+  const [exportOpen, setExportOpen] = useState(false)
   const [sharingMix, setSharingMix] = useState(false)
   const [sharingStem, setSharingStem] = useState<Stem | null>(null)
 
   const playerRef = useRef<StemPlayer | null>(null)
+  /** Botão Exportar; recebe o foco de volta ao fechar a sheet. */
+  const exportRef = useRef<HTMLButtonElement | null>(null)
 
   // Carrega os stems ao montar (e ao trocar de sessão). O `alive` é local ao
   // efeito: uma montagem dupla do StrictMode não deixa o player antigo escapar.
@@ -102,15 +105,17 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
     setStates(defaultStates())
     setLevels(silentLevels())
     setPeaks(emptyPeaks())
-    setSelected('vocals')
+    setExportOpen(false)
 
     void (async () => {
       try {
         const fresh = await openSession(id)
         if (!alive) return
-        if (!fresh) throw new Error('Esta sessão não existe mais.')
+        if (!fresh) {
+          throw new Error('Esta sessão não existe mais. Volte para a Home e importe a música de novo.')
+        }
         if (fresh.status !== 'done' || !fresh.stems) {
-          throw new Error('A sessão ainda não tem stems separados.')
+          throw new Error('Os stems ainda não estão prontos. Volte para a separação e aguarde a conclusão.')
         }
 
         const paths: StemPaths = {}
@@ -138,7 +143,11 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
       } catch (error) {
         if (!alive) return
         player.dispose()
-        setMessage(error instanceof Error ? error.message : 'Não foi possível abrir a sessão.')
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : 'Não foi possível abrir a sessão. Volte para a Home e tente de novo.',
+        )
         setPhase('error')
       }
     })()
@@ -165,7 +174,7 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
       await player.play()
       setPlaying(true)
     } catch {
-      setMessage('Não foi possível iniciar a reprodução.')
+      setMessage('A reprodução não iniciou. Toque em Tocar novamente.')
     }
   }, [playing])
 
@@ -188,6 +197,17 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
     if (patch.solo !== undefined) player.setSolo(stem, patch.solo)
   }, [])
 
+  const openExport = useCallback(() => {
+    setShareError(null)
+    setExportOpen(true)
+  }, [])
+
+  const closeExport = useCallback(() => {
+    setExportOpen(false)
+    setShareError(null)
+    exportRef.current?.focus()
+  }, [])
+
   const shareOneStem = useCallback(
     async (stem: Stem) => {
       if (!session) return
@@ -197,7 +217,7 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
         await shareStem(session.id, stem, `${STEM_LABEL[stem]} — ${session.name}`)
       } catch (error) {
         if (!isShareCancelled(error)) {
-          setShareError(shareFailure('Não foi possível compartilhar o stem.', error))
+          setShareError(shareFailure('O stem não foi compartilhado. Tente novamente.', error))
         }
       } finally {
         setSharingStem(null)
@@ -215,7 +235,7 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
       await shareMix(session.id, mix)
     } catch (error) {
       if (!isShareCancelled(error)) {
-        setShareError(shareFailure('Não foi possível compartilhar o mix.', error))
+        setShareError(shareFailure('O mix não foi compartilhado. Tente novamente.', error))
       }
     } finally {
       setSharingMix(false)
@@ -226,35 +246,40 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
 
   return (
     <main className="mobile-board mixer-screen">
-      <ScreenHeader title="Mixer" onBack={onBack} />
-      <section className="home-body mixer-body" aria-label="Mixer">
+      <header className="screen-header mixer-header">
+        <button
+          type="button"
+          className="screen-header-back"
+          onClick={onBack}
+          aria-label="Voltar"
+        >
+          <Icon icon={ArrowLeft} size={20} />
+        </button>
+
+        <h1 className="mixer-title">{session ? session.name : 'Mixer'}</h1>
+
         {session ? (
           <>
-            <div className="mixer-heading">
-              <div className="mixer-heading-text">
-                <p className="mixer-song">{session.name}</p>
-                <p className="mixer-id mono">{session.id}</p>
-              </div>
-              <button
-                type="button"
-                className="btn mixer-share"
-                onClick={() => void shareTheMix()}
-                disabled={phase !== 'ready' || sharingAny}
-              >
-                <Icon icon={Share2} />
-                {sharingMix ? 'Preparando…' : 'Compartilhar mix'}
-              </button>
-            </div>
+            <span className="mixer-count">6 stems</span>
+            <button
+              ref={exportRef}
+              type="button"
+              className="btn mixer-export"
+              onClick={openExport}
+              disabled={phase !== 'ready' || sharingAny}
+            >
+              Exportar
+            </button>
+          </>
+        ) : null}
+      </header>
 
+      <section className="mixer-body" aria-label="Mixer">
+        {session ? (
+          <>
             {message ? (
               <p className="home-message" role="alert">
                 {message}
-              </p>
-            ) : null}
-
-            {shareError ? (
-              <p className="home-message" role="alert">
-                {shareError}
               </p>
             ) : null}
 
@@ -266,26 +291,16 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
 
             {phase === 'ready' ? (
               <>
-                <Timeline
-                  durationSec={duration}
-                  currentTime={time}
-                  states={states}
-                  peaks={peaks}
-                  selected={selected}
-                  onSelect={setSelected}
-                  onChange={updateStem}
-                  onSeek={(seconds) => void seek(seconds)}
-                />
-
-                <LaneInspector
-                  stem={selected}
-                  state={states[selected]}
-                  level={levels[selected]}
-                  sharing={sharingStem === selected}
-                  disabled={sharingAny}
-                  onChange={(patch) => updateStem(selected, patch)}
-                  onShare={() => void shareOneStem(selected)}
-                />
+                <div className="mixer-workspace">
+                  <ChannelStrip states={states} levels={levels} onChange={updateStem} />
+                  <Timeline
+                    durationSec={duration}
+                    currentTime={time}
+                    states={states}
+                    peaks={peaks}
+                    onSeek={(seconds) => void seek(seconds)}
+                  />
+                </div>
 
                 <div className="mixer-transport">
                   <TransportBar
@@ -303,6 +318,17 @@ export default function MixerScreen({ session, onBack }: MixerScreenProps) {
           <p className="placeholder-note">Abra uma sessão pronta para mixar.</p>
         )}
       </section>
+
+      {exportOpen ? (
+        <ExportSheet
+          sharingStem={sharingStem}
+          sharingMix={sharingMix}
+          error={shareError}
+          onShareStem={(stem) => void shareOneStem(stem)}
+          onShareMix={() => void shareTheMix()}
+          onClose={closeExport}
+        />
+      ) : null}
     </main>
   )
 }

@@ -1,14 +1,16 @@
-// Transporte do Mixer: tocar/pausar, relógio `m:ss` e slider de posição.
-//
-// O slider mostra a posição durante o arrasto localmente e só pede o seek no
-// `pointerup`/tecla solta: um `onChange` de range dispara a cada passo e um
-// seek por passo reposicionaria os seis stems dezenas de vezes.
+// Transporte do Mixer: voltar/avançar 10 s, tocar/pausar, relógio `m:ss` e
+// slider de posição. O slider mostra a posição durante o arrasto localmente e
+// só pede o seek no `pointerup`/tecla solta: um `onChange` de range dispara a
+// cada passo e um seek por passo reposicionaria os seis stems dezenas de vezes.
 // Tokens apenas, 1px de borda, raio <= 2px, sem glow; alvos >= 44px.
 
-import { Pause, Play } from 'lucide-react'
+import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { useState } from 'react'
 import Icon from './Icon'
 import { formatClock } from '../lib/playback'
+
+/** Salto dos botões de navegação, em segundos. */
+const SKIP_SEC = 10
 
 export interface TransportBarProps {
   /** Em reprodução (rótulo do botão e `aria-pressed`). */
@@ -19,7 +21,7 @@ export interface TransportBarProps {
   duration: number
   /** Alterna tocar/pausar. */
   onPlayPause: () => void
-  /** Novo instante pedido pelo slider, em segundos. */
+  /** Novo instante pedido pelo slider ou pelos saltos, em segundos. */
   onSeek: (seconds: number) => void
 }
 
@@ -47,21 +49,50 @@ export default function TransportBar({
     onSeek(clampTime(seconds, total))
   }
 
+  const skip = (delta: number) => {
+    setDraft(null)
+    onSeek(clampTime(clampTime(currentTime, total) + delta, total))
+  }
+
   return (
     <div className="transport" role="group" aria-label="Transporte">
-      <button
-        type="button"
-        className="btn transport-toggle"
-        onClick={onPlayPause}
-        aria-pressed={playing}
-      >
-        <Icon icon={playing ? Pause : Play} />
-        {playing ? 'Pausar' : 'Tocar'}
-      </button>
+      <div className="transport-main">
+        <div className="transport-buttons">
+          <button
+            type="button"
+            className="transport-skip"
+            onClick={() => skip(-SKIP_SEC)}
+            aria-label="Voltar 10 segundos"
+          >
+            <Icon icon={SkipBack} size={16} />
+            <span className="transport-skip-label mono">−10</span>
+          </button>
 
-      <div className="transport-times mono">
-        <span>{formatClock(value)}</span>
-        <span>{formatClock(total)}</span>
+          <button
+            type="button"
+            className="btn transport-toggle"
+            onClick={onPlayPause}
+            aria-pressed={playing}
+          >
+            <Icon icon={playing ? Pause : Play} />
+            {playing ? 'Pausar' : 'Tocar'}
+          </button>
+
+          <button
+            type="button"
+            className="transport-skip"
+            onClick={() => skip(SKIP_SEC)}
+            aria-label="Avançar 10 segundos"
+          >
+            <Icon icon={SkipForward} size={16} />
+            <span className="transport-skip-label mono">+10</span>
+          </button>
+        </div>
+
+        <div className="transport-times mono" aria-label="Tempo">
+          <span>{formatClock(value)}</span>
+          <span>/ {formatClock(total)}</span>
+        </div>
       </div>
 
       <input
